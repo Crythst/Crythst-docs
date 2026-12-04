@@ -1,33 +1,48 @@
-# 实体 ↔ 物理结构碰撞
+# Entity ↔ physics structure collision
 
-本文档描述普通 Minecraft 实体如何与 Crythst 物理结构发生碰撞。碰撞已集成到原版实体移动中：两侧均**没有** tick 末管理器、没有移动后校正，也没有接触传送。
+This document describes how normal Minecraft entities collide with Crythst
+physics structures. Collision is integrated into vanilla entity movement:
+there is **no** end-of-tick manager, no post-move correction and no contact
+teleport on either side.
 
-实现位于：
+The implementation lives in:
 
-- `io.mikaple.crythst.mixin.entity.EntityStructureCollisionMixin` —— 注入到
-  `Entity.move`；
+- `io.mikaple.crythst.mixin.entity.EntityStructureCollisionMixin` — injects into
+  `Entity.move`;
 - `io.mikaple.crythst.integration.minecraft.collision.EntityStructureCollision`
-  —— 选择数据源并驱动一次移动调用；
-- `...collision.StructureMotionSolver` —— 纯子步移动内核；
-- `...collision.StructureCollisionBox` / `StructureCollisionSource` ——
-  只读结构数据抽象。
+  — selects the data source and drives one movement call;
+- `...collision.StructureMotionSolver` — the pure substep movement kernel;
+- `...collision.StructureCollisionBox` / `StructureCollisionSource` — the
+  read-only structure data abstraction.
 
-纯几何辅助类 `EntityStructureSolver` 仍用于最小平移向量（MTV）计算。它不再由 tick 后管理器应用。
+The pure geometry helper `EntityStructureSolver` is still used for the
+minimum-translation-vector (MTV) math. It is no longer applied by a post-tick
+manager.
 
-## 单向规则
+## One-way rule
 
-该处理流程有意设计为非对称的：
+The pass is intentionally asymmetric:
 
-- 实体（生物、物品、玩家等）会被结构移出或阻挡。
-- 结构**绝不会**被实体移动、加速或以其他方式影响。
+- Entities (mobs, items, players, ...) are moved out of / stopped by a
+  structure.
+- Structures are **never** moved, accelerated or otherwise affected by an
+  entity.
 
-内核只读取结构的姿态、其不可变的合并 `VoxelBox` 列表，以及其精确的 `VoxelCellPart` 列表。它绝不会在物理体上调用 `applyCentralImpulse`、`applyImpulseAt`、`setPose`、`teleport` 或任何其他会修改状态的方法。因此，走进一个漂浮结构并不能把它推开。
+The kernel only reads a structure's pose, its immutable merged `VoxelBox` list
+and its exact `VoxelCellPart` list. It never calls `applyCentralImpulse`,
+`applyImpulseAt`, `setPose`, `teleport` or any other mutating method on a
+physics body. Walking into a floating structure therefore cannot push it
+around.
 
-## Mixin 目标与注入
+## Mixin target and injection
 
-原版 `Entity.move(MoverType, Vec3)` 会恰好调用一次 `collide(motion)`，询问世界方块允许多少请求的移动，然后按该结果移动，并据此推导台阶处理、摔落伤害以及 `onGround`/`horizontalCollision`/`verticalCollision`/`verticalCollisionBelow` 标志。
+Vanilla `Entity.move(MoverType, Vec3)` asks `collide(motion)` exactly once how
+much of the requested motion is allowed by world blocks, then moves by that
+result and derives step handling, fall damage and the
+`onGround`/`horizontalCollision`/`verticalCollision`/`verticalCollisionBelow`
+flags from it.
 
-`EntityStructureCollisionMixin` 重定向这唯一一次调用：
+`EntityStructureCollisionMixin` redirects that single call:
 
 ```java
 @Redirect(
@@ -37,101 +52,159 @@
 private Vec3 crythst$resolveStructureMotion(Entity instance, Vec3 motion) { ... }
 ```
 
-私有原版方法通过 `EntityCollideInvoker` 接口 mixin 访问，因此替代实现可以在结构净空后的运动上运行原版碰撞，而不会递归进入该重定向。
+The private vanilla method is reached through the `EntityCollideInvoker`
+interface mixin, so the replacement can run vanilla collision for the
+structure-clear motion without recursing into the redirect.
 
-由于该重定向参与同一次移动调用：
+Because the redirect participates in the same movement call:
 
-- 实体由原版 `move` 移动一次，到达最终位置；
-- 滑动由原版的轴向裁剪加上接触法线速度过滤产生，而不是事后应用反向 MTV；
-- 上台阶、斜坡、摔落距离和碰撞标志保持原版语义；
-- 不会发送 `ServerPlayer.connection.teleport` 接触包，因此客户端和服务器副本不会争夺权威。
+- the entity is moved once, by vanilla `move`, to the final position;
+- sliding is produced by vanilla's axis clipping plus the contact-normal
+  velocity filter, not by a sign-flipped MTV applied after the fact;
+- step-up, ramps, fall distance and the collision flags keep their vanilla
+  meaning;
+- no `ServerPlayer.connection.teleport` contact packet is sent, so the client
+  and server copies do not fight for authority.
 
-## 算法
+## Algorithm
 
-`EntityStructureCollision.resolveMovement` 执行一次调用：
+`EntityStructureCollision.resolveMovement` performs one call:
 
-1. 为实体所在维度选择一个只读结构源。
-2. 构建实体 AABB 和请求的移动。
-3. 运行 `StructureMotionSolver.solve`：
-   - 宽相：世界 AABB 与扫掠实体盒相交的结构；
-   - 子步：任何玩家均为 8 步（使 `LocalPlayer` 和 `ServerPlayer` 运行同一循环），否则为 `clamp(|motion| / (0.25 / 16), 1, 10)`；
-   - 每个子步将候选 AABB 推进 `motion / substeps`，并针对每个候选结构解析穿透；
-   - 每个结构最多 3 次 MTV 遍历，因此一个合并盒可以把实体推入相邻盒；
-   - 每个实体最多 8 个最近结构，每个结构每次遍历最多 256 个盒/部件（合并盒与非整格部件共享预算）。
-4. 将结果运动传给原版 `collide`。
-5. 如果原版裁剪将实体推入结构（结构拐角旁的世界墙体），则解析浅层残余重叠。
-6. 移除指向每个接触法线的速度分量。所有切向分量保持不变；这正是墙面滑动和地面跳跃得以正常工作的原因。
-7. 返回最终运动。原版 `move` 执行实际移动并设置标志。
+1. Select a read-only structure source for the entity's dimension.
+2. Build the entity AABB and requested motion.
+3. Run `StructureMotionSolver.solve`:
+   - broad phase: structures whose world AABB intersects the swept entity box;
+   - substeps: 8 for any player (so `LocalPlayer` and `ServerPlayer` run the
+     same loop), otherwise `clamp(|motion| / (0.25 / 16), 1, 10)`;
+   - per substep, advance the candidate AABB by `motion / substeps` and resolve
+     penetrations against each candidate structure;
+   - up to 3 MTV passes per structure, so one merged box can push the entity
+     into a neighbouring box;
+   - at most 8 nearest structures per entity and 256 boxes/parts per structure
+     per pass (merged boxes and fractional parts share the budget).
+4. Pass the resulting motion to vanilla `collide`.
+5. Resolve a shallow residual overlap if vanilla clipping pushed the entity
+   into a structure (a world wall next to a structure corner).
+6. Remove the velocity component pointing into every contact normal. All
+   tangential components stay; that is what makes a wall slide and a floor jump
+   work.
+7. Return the final motion. Vanilla `move` performs the actual movement and
+   sets the flags.
 
-### MTV 与支撑
+### MTV and support
 
-`EntityStructureSolver` 使用全部 15 条 SAT 轴进行拒绝测试，但 MTV 只使用六条面轴。交叉轴在边缘去穿透时不稳定。
+`EntityStructureSolver` uses all 15 SAT axes for rejection but only the six
+face axes for the MTV. Cross axes are unstable for de-penetration at edges.
 
-移动内核使用的支撑预算比旧的 tick 后处理紧得多。当实体着地或正在下落时，支撑（世界向上）出口优先，但仅限大约一个子步的坠落距离。旧的 0.6 m 预算会让零台阶高度的生物爬上 0.5 m 高的墙。真正的上台阶会被显式处理：
+The movement kernel uses a much tighter support budget than the old post-tick
+pass. A support (world-up) exit wins while the entity is grounded or
+descending, but only for about one substep of fall. The old 0.6 m budget would
+have let a zero-step-height mob climb a 0.5 m wall. A true step-up is handled
+explicitly:
 
-- 在水平接触时，如果原版判定实体位于地面上且其 `maxUpStep()` 非零，内核会测试按该台阶高度抬升后的 AABB；
-- 如果抬升后的盒无碰撞，则该抬升量被加入允许的移动，子步从该处继续。
+- on a horizontal contact, if vanilla says the entity is on the ground and its
+  `maxUpStep()` is non-zero, the kernel tests the AABB lifted by that step
+  height;
+- if the lifted box is clear, the lift is added to the allowed motion and the
+  substep continues from there.
 
-该抬升量会成为原版所应用运动的一部分，因此它不是传送。
+The lift becomes part of the motion vanilla applies, so it is not a teleport.
 
-### 速度
+### Velocity
 
-对于每个接触法线 `n`，内核移除负向分量
+For every contact normal `n`, the kernel removes the negative component
 
 ```text
 v' = v - n * min(0, v · n)
 ```
 
-不会凭空产生冲量，也不会翻转符号。同一 tick 内重复的地面+墙面接触会使用每一个法线，因此拐角处不会在墙面校正背后累积向下的速度。
+No impulse is invented and no sign is flipped. Repeated floor+wall contacts in
+the same tick use every normal, so a corner cannot accumulate downward velocity
+behind a wall correction.
 
-## 数据源
+## Data sources
 
-`StructureCollisionSources.forEntity` 选择一种实现：
+`StructureCollisionSources.forEntity` chooses one implementation:
 
-| 侧 | 数据源 | 使用的姿态 |
+| Side | Source | Pose used |
 | --- | --- | --- |
-| 专用服务器 | `LevelPhysics.structures()` | 权威 `structure.pose()` |
-| 集成服务器 | `LevelPhysics.structures()` | 权威 `structure.pose()` |
-| 客户端，单人游戏 | `ClientPhysicsView.structures()` | 通过 `renderStateAt(now + timelineDelay)` 发布的最新姿态 |
-| 客户端，多人游戏 | `ClientStructureCache.snapshots()` | 最后同步的快照姿态 + 由快照方块状态重建的合并盒和精确部件 |
+| Dedicated server | `LevelPhysics.structures()` | authoritative `structure.pose()` |
+| Integrated server | `LevelPhysics.structures()` | authoritative `structure.pose()` |
+| Client, singleplayer | `ClientPhysicsView.structures()` | newest published pose via `renderStateAt(now + timelineDelay)` |
+| Client, multiplayer | `ClientStructureCache.snapshots()` | last synced snapshot pose + merged boxes and exact parts rebuilt from the snapshot's block states |
 
-每个数据源都传入结构原点姿态、碰撞体的**未偏移**合并盒及其精确的非整格部件，与渲染器的 `structurePose * (voxel * blockScale)` 约定一致。求解器绝不会从这些盒中减去质心。Bullet 物理体本身以质心为中心，这就是 `PhysicsStructure.pose()` 在发布结构姿态前隐藏该偏移的原因。
+Each source passes the structure-origin pose, the collider's **unshifted**
+merged boxes and its exact fractional parts, matching the renderer's
+`structurePose * (voxel * blockScale)` convention. The solver never subtracts
+the centre of mass from those boxes. The Bullet body itself is COM-centred,
+which is why `PhysicsStructure.pose()` hides that offset before publishing the
+structure pose.
 
-### 部分方块形状
+### Partial block shapes
 
-`VoxelColliderData.customParts()` 保存台阶、楼梯、栅栏和自定义碰撞钩子的精确单元几何。`StructureCollisionBox.parts` 将这些部件传入实体移动，`EntityStructureSolver` 对两个列表运行相同的 SAT / MTV 逻辑。部件是未缩放的体素，会像合并盒一样按 `blockScale` 缩放并由结构姿态变换。完整立方体单元从不生成部件，因此常见情况仍走合并快速路径。
+`VoxelColliderData.customParts()` holds the exact cell geometry for slabs,
+stairs, fences and custom collision hooks. `StructureCollisionBox.parts` carries
+those parts to entity movement, and `EntityStructureSolver` runs the same SAT /
+MTV logic over both lists. Parts are unscaled voxels and are scaled by
+`blockScale` and transformed by the structure pose exactly like merged boxes.
+Full-cube cells never create parts, so the common case keeps the merged fast
+path.
 
-当没有注册显式碰撞钩子时，碰撞体适配器会在虚拟的结构局部位置向 `BlockState` 查询其原版碰撞形状。单个完整立方体 AABB 返回 `null`（走合并路径），空形状（植物、火把）返回空部件列表但保留质量，部分形状则成为精确部件。`StatefulVoxelVolume` 直接暴露状态；保存在 `StructureBlockStates` 中的 `MutableVoxelVolume` 状态会在 `PhysicsStructure.reindex` 将所属结构传给 `StructureBlockHooks.colliderHooks(structure, volume)` 时解析。
+When no explicit collision hook is registered, the collider adapter asks the
+`BlockState` for its vanilla collision shape at a virtual structure-local
+position. A single full-cube AABB returns `null` (merged path), an empty shape
+(plants, torches) returns an empty part list while retaining mass, and a partial
+shape becomes exact parts. `StatefulVoxelVolume` exposes states directly;
+`MutableVoxelVolume` states kept in `StructureBlockStates` are resolved when
+`PhysicsStructure.reindex` passes the owning structure to
+`StructureBlockHooks.colliderHooks(structure, volume)`.
 
-地形已经使用同样的精度：`TerrainSectionVolume` 为非完整世界方块保存精确的 `VoxelCellPart`，而原版实体碰撞会直接处理那些世界方块。结构现在在移动求解器中使用等价的精确部件。
+Terrain already uses the same precision: `TerrainSectionVolume` stores exact
+`VoxelCellPart`s for non-full world blocks, while vanilla entity collision
+handles those world blocks directly. Structures now use the equivalent exact
+parts in the movement solver.
 
-客户端类通过一个只有在 `FabricLoader.getEnvironmentType() == CLIENT` 之后才会访问的持有者加载，因此专用服务器永远不会加载它们。
+The client classes are loaded through a holder that is only reached after
+`FabricLoader.getEnvironmentType() == CLIENT`, so a dedicated server never
+loads them.
 
-服务器数据源每个维度每个游戏 tick 缓存一个快照。实体移动在同一 tick 的物理 tick 之前运行，因此每个实体看到相同的姿态，而拆分/重建索引或结构创建会在下一个 tick 可见。
+The server source caches one snapshot per level and game tick. Entity movement
+runs before the physics tick for that same tick, so every entity sees the same
+pose, and a split/reindex or structure creation is visible on the next tick.
 
-## 客户端/服务器一致性
+## Client/server parity
 
-`LocalPlayer` 和 `ServerPlayer` 都针对相同姿态运行同一内核。服务器不再发送接触传送，旧的客户端 tick 末预测器也不再运行，因此每一侧只有一个权威：
+Both `LocalPlayer` and `ServerPlayer` run the same kernel against the same
+poses. The server no longer sends contact teleports and the old client
+end-of-tick predictor no longer runs, so there is only one authority per side:
 
-- 服务器模拟自己的副本，并通过正常的原版验证接受客户端的移动包；
-- 客户端模拟自己的副本，且永远不会收到接触校正包；
-- 网络姿态可能比服务器落后最多一个 tick。校正量由 `StructureCollisionSource.maxCorrection()` 限制（服务器 4 m，客户端 1 m），因此过时的姿态不会把实体甩飞。
+- the server simulates its own copy and accepts the client's movement packets
+  through the normal vanilla validation;
+- the client simulates its own copy and never receives a contact correction
+  packet;
+- a network pose may be up to one tick behind the server. Corrections are
+  capped by `StructureCollisionSource.maxCorrection()` (4 m server, 1 m client)
+  so a stale pose cannot fling an entity.
 
-## 已移除的旧权威
+## Removed old authority
 
-以下路径不再生效：
+The following paths are no longer active:
 
-- `EntityPhysicsCollisionManager.register()` —— 空操作；
-  `onEndServerTick` —— 空操作。该类仅保留用于只读的
-  `/crythst entitydebug` 检查器。
-- `EntityPhysicsCollisionManager` 的每 tick `ServerPlayer.connection.teleport`
-  校正与预测延迟 —— 已删除。
-- `ClientPlayerStructureCollision` —— 完全移除，连同其
-  END_CLIENT_TICK 校正与预测延迟。没有可供调用的空操作垫片。
-- `EntityStructureRidingManager` 不再为移动平台传送玩家。它改为将平台的每 tick 锚点增量加到玩家的速度上（仅继承速度）；非玩家承载仍使用
-  `Entity.setPos`。
+- `EntityPhysicsCollisionManager.register()` — no-op;
+  `onEndServerTick` — no-op. The class remains only for the read-only
+  `/crythst entitydebug` inspector.
+- `EntityPhysicsCollisionManager`'s per-tick `ServerPlayer.connection.teleport`
+  correction and prediction deferral — deleted.
+- `ClientPlayerStructureCollision` — removed entirely, along with its
+  END_CLIENT_TICK correction and prediction deferral. There is no no-op shim to
+  call.
+- `EntityStructureRidingManager` no longer teleports players for a moving
+  platform. It adds the platform's per-tick anchor delta to the player's
+  velocity instead (inherited velocity only); non-player carry still uses
+  `Entity.setPos`.
 
-当前入口点不再调用这些空操作方法。`PhysicsTicker` 只保留实体过滤器，因为集成移动的路径会查询它：
+The current entrypoints no longer call the no-op methods. `PhysicsTicker` only
+keeps the entity filter, because the movement-integrated path consults it:
 
 ```java
 // PhysicsTicker.register()
@@ -139,23 +212,42 @@ EntityPhysicsCollisionManager.setEntityFilter(
         entity -> !CreateCompat.shouldStayOnStructure(entity));
 ```
 
-空操作的 `register()` / `onEndServerTick` 方法仅为源码兼容性而保留。`setEntityFilter` 仍是必需的：它将 Create 装置实体从移动路径以及诊断检查器中排除。
+The no-op `register()` / `onEndServerTick` methods remain only for source
+compatibility. `setEntityFilter` is still required: it excludes Create
+contraption entities from the movement path as well as from the diagnostic
+inspector.
 
-## 边界情况
+## Edge cases
 
-- **倾斜地面**：MTV 跟随结构面，法线的世界向上分量高于 `0.55` 的接触被视为支撑。
-- **沿墙行走**：只移除指向墙内的速度分量；切向运动不受影响。
-- **跳向天花板**：朝下的法线会移除向上速度。不会设置 `verticalCollisionBelow`，因此实体不会着地。
-- **落在边缘/拐角上**：子步使重叠保持很小，且在一个子步的坠落范围内优先使用支撑出口，因此落地会向上解析而不是向侧面解析。
-- **薄墙 / 高速**：8–10 个子步加上前一中心提示，可阻止正常移动穿过一格厚的墙。极快的运动（远超 4 方块/tick）仍可能穿透亚方块厚度的结构。
-- **实体已在结构内部**：子步求解器会在第一个 tick 应用完整 MTV（受数据源上限约束），之后仅维持接触。不存在周期性传送。
-- **维度切换 / 拆分 / 重建索引**：服务器数据源以 `LevelPhysics` 为键并按 tick 重建；客户端数据源会检查活动维度和活动同步 id，并在任一发生变化时清除网络几何。
+- **Rotated floor**: the MTV follows the structure face, and a contact whose
+  normal has a world-up component above `0.55` is treated as support.
+- **Walking along a wall**: only the into-wall velocity component is removed;
+  tangential motion is untouched.
+- **Jumping into a ceiling**: the downward-facing normal removes upward
+  velocity. `verticalCollisionBelow` is not set, so the entity does not become
+  grounded.
+- **Landing on an edge/corner**: substeps keep the overlap small, and the
+  support exit is preferred for one substep of fall, so a landing resolves up
+  instead of sideways.
+- **Thin walls / high speed**: 8-10 substeps and the previous-centre hint stop
+  normal movement from crossing a one-block wall. Extremely fast motion (well
+  over 4 blocks/tick) can still tunnel through a sub-block-thick structure.
+- **Entity already inside a structure**: the substep solver applies the full
+  MTV on the first tick (bounded by the source cap) and then only maintains
+  contact. There is no periodic teleport.
+- **Dimension change / split / reindex**: the server source is keyed by
+  `LevelPhysics` and rebuilt per tick; the client source checks the active
+  dimension and the active sync id, and clears network geometry when either
+  changes.
 
-## 诊断
+## Diagnostics
 
-`StructureCollisionTrace` 保存最后一次移动碰撞（侧、实体类型、物理体 id、穿透量、法线、前后运动、子步数、接触数、支撑/台阶标志）。设置 `-Dcrythst.debug.collision=true` 可使其最多每秒记录一次。
+`StructureCollisionTrace` stores the last movement collision (side, entity
+type, body ids, penetration, normal, motion before/after, substep count,
+contact count, support/step flags). Set `-Dcrythst.debug.collision=true` to log
+it at most once per second.
 
-状态叠加层或命令可以在不更改日志设置的情况下读取它：
+A status overlay or command can read it without changing log settings:
 
 ```java
 final StructureCollisionTrace.Sample sample = StructureCollisionTrace.last();
@@ -164,25 +256,57 @@ if (sample != null) {
 }
 ```
 
-旧的 `EntityPhysicsCollisionManager.inspect(level, entity)` 检查器保持不变，仍会报告结构姿态、宽相边界、局部查询盒以及解析器会选择的 MTV。
+The old `EntityPhysicsCollisionManager.inspect(level, entity)` inspector is
+unchanged and still reports the structure pose, broad-phase bounds, local query
+box and the MTV the resolver would choose.
 
-## 测试
+## Tests
 
 - `src/test/java/io/mikaple/crythst/integration/minecraft/collision/StructureMotionSolverTest.java`
-  覆盖墙面滑动、地面支撑、天花板、倾斜地面、结构上台阶、高速薄墙穿透、速度过滤、空数据源和子步上限。
-- `StructurePartialCollisionTest` 覆盖半高的台阶顶面、穿过台阶单元空的上半部分、踏上楼梯、栅栏柱的薄足印、旋转/缩放的台阶以及完整立方体快速路径。
-- `StructureBlockHooksTest` 验证台阶、楼梯、栅栏柱、完整立方体和空形状的自动 `BlockState` 形状。
-- 现有的 `EntityStructureSolver*` 测试覆盖内核使用的 SAT/MTV 数学。
-- `EntityStructureSolverPhysicsTest` 继续断言解析实体永远不会修改结构物理体。
+  covers wall sliding, floor support, ceilings, rotated floors, structure
+  step-up, high-speed thin-wall tunnelling, velocity filtering, empty sources
+  and substep bounds.
+- `StructurePartialCollisionTest` covers a slab top at half height, walking
+  through the empty upper half of a slab cell, stepping onto a stair, a fence
+  post's thin footprint, a rotated/scaled slab and the full-cube fast path.
+- `StructureBlockHooksTest` verifies automatic `BlockState` shapes for slabs,
+  stairs, fence posts, full cubes and empty shapes.
+- The existing `EntityStructureSolver*` tests cover the SAT/MTV math used by
+  the kernel.
+- `EntityStructureSolverPhysicsTest` continues to assert that resolving an
+  entity never mutates a structure body.
 
-## 限制
+## Limitations
 
-- **仅使用实体 AABB。** 生物被当作轴对齐盒处理，而不是胶囊体或有向盒。这与原版自身的形状近似一致。
-- **只有 Crythst 移动钩子能看到结构。** 结构体素不在原版区块碰撞数据中，因此 `Level.getBlockCollisions`、寻路、原版放置检查以及调用原版碰撞的无关模组都看不到它们。普通实体移动之所以被覆盖，是因为该处理流程替换了 `Entity.move`/`collide` 调用；`PlayerObbCollision` 是单独的非默认重力处理流程，记录在 [player-obb-collision.md](player-obb-collision.md) 中。
-- **无结构反作用。** 按设计，实体无法推动、旋转或唤醒结构。
-- **远程姿态可能落后一个 tick。** 单人客户端碰撞使用本地时间线中最新发布的姿态；多人碰撞使用最后同步的快照姿态（不是延迟后的渲染/选择姿态）。因此在快速移动的远程结构上，碰撞表面与渲染表面可能相差约一个同步间隔。
-- **结构上没有边缘后退保护。** 原版的潜行边缘保护只查询世界方块，因此玩家可以从结构边缘走下去。
-- **无结构方块音效/事件。** 接触不会产生脚步声或落地声，结构方块也不属于原版区块碰撞数据。
-- **骑乘承载仅继承速度。** 移动平台将其每 tick 增量加到玩家速度上；它不会把玩家硬锁定到锚点，因此极快的平台运动可能滞后一个 tick。
-- **残余拐角。** 如果世界方块和结构在狭窄拐角处相接，原版裁剪可能将实体推入结构。一次浅层残余遍历（上限 1 m）可解析常见情况；病态楔形情况会在下一个 tick 稳定。
-- **碰撞边距是诊断值。** 移动内核分离到零重叠，而不是在每个子步加上 `entityCollisionMargin`，后者会累积成悬浮。该配置值仍驱动 `/crythst entitydebug` 检查器。
+- **Entity AABB only.** Living entities are treated as axis-aligned boxes, not
+  capsules or oriented boxes. This matches vanilla's own shape approximation.
+- **Only Crythst movement hooks see structures.** Structure voxels are not in
+  the vanilla chunk collision data, so `Level.getBlockCollisions`, pathfinding,
+  vanilla placement checks and unrelated mods that call vanilla collision do not
+  see them. Ordinary entity movement is covered because this pass replaces the
+  `Entity.move`/`collide` call; `PlayerObbCollision` is a separate
+  non-default-gravity pass and is documented in
+  [player-obb-collision.md](player-obb-collision.md).
+- **No structure reaction.** By design, an entity cannot push, rotate or wake a
+  structure.
+- **Remote pose can be one tick behind.** Singleplayer client collision uses
+  the newest published pose from the local timeline; multiplayer collision uses
+  the last synced snapshot pose (not the delayed render/selection pose). On a
+  fast-moving remote structure, the collision surface and the rendered surface
+  can therefore differ by roughly one sync interval.
+- **No edge back-off on structures.** Vanilla's sneak-edge protection only
+  queries world blocks, so a player can walk off a structure edge.
+- **No structure block sounds/events.** Contacts do not generate footstep or
+  landing sounds, and structure blocks are not part of the vanilla chunk
+  collision data.
+- **Riding carry is inherited velocity only.** A moving platform adds its
+  per-tick delta to a player's velocity; it does not hard-lock the player to the
+  anchor, so very fast platform motion can lag by a tick.
+- **Residual corners.** If a world block and a structure meet in a tight
+  corner, vanilla clipping can push the entity into the structure. One shallow
+  residual pass (capped at 1 m) resolves the common case; pathological wedges
+  settle over the next tick.
+- **Collision margin is a diagnostic value.** The movement kernel separates to
+  zero overlap instead of adding `entityCollisionMargin` on every substep,
+  which would accumulate into levitation. The config value still drives the
+  `/crythst entitydebug` inspector.

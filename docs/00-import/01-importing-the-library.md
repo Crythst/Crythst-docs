@@ -1,23 +1,23 @@
-# 从导入 Crythst 开始
+# Start by Importing Crythst
 
-这一章只做一件事：把 Crythst 放进你的 Fabric 模组，并成功创建第一个物理世界。
-后面的章节按“基础 → 结构 → 物理 → 世界逻辑 → 交互 → 多人 → 渲染 → 传送门 → 进阶”的顺序展开。
+This chapter does one thing only: put Crythst into your Fabric mod and successfully create your first physics world.
+Later chapters follow the order "Basics → Structures → Physics → World Logic → Interaction → Multiplayer → Rendering → Portals → Advanced".
 
-## 1. 前置条件
+## 1. Prerequisites
 
-| 项目 | 要求 |
+| Item | Requirement |
 | --- | --- |
 | Minecraft | Fabric 26.3 |
 | Java | JDK 25 |
 | Fabric Loader | 0.19.5+ |
 | Fabric API | 0.161.0+26.3 |
-| Crythst | `0.1.0`（当前文档对应版本） |
+| Crythst | `0.1.0` (the version these docs correspond to) |
 
-Crythst 自带 libbulletjme 原生库（Windows / macOS / Linux / Android）。普通开发不需要额外安装 Bullet。
+Crythst bundles the libbulletjme native libraries (Windows / macOS / Linux / Android). Normal development does not require a separate Bullet installation.
 
-## 2. 把 jar 加入依赖
+## 2. Adding the jar as a dependency
 
-当前 Crythst 仓库没有声明公共 Maven 发布坐标。最直接的导入方式是使用构建产物：
+The Crythst repository currently does not declare public Maven publish coordinates. The most direct way to import it is to use the build artifact:
 
 ```bash
 # 在 Crythst 仓库中
@@ -25,7 +25,7 @@ Crythst 自带 libbulletjme 原生库（Windows / macOS / Linux / Android）。�
 # 产物：build/libs/crythst-26.3-0.1.0.jar
 ```
 
-把 jar 放到你的模组工程 `libs/` 下，然后在 `build.gradle` 中：
+Put the jar under your mod project's `libs/`, then in `build.gradle`:
 
 ```groovy
 dependencies {
@@ -33,9 +33,9 @@ dependencies {
 }
 ```
 
-如果你使用 Gradle composite build 或本地多项目，也可以直接依赖 Crythst 工程；核心要求只有一个：**运行时 classpath 中同时存在 Crythst 的类和它打包的原生库**。
+If you use a Gradle composite build or a local multi-project setup, you can also depend on the Crythst project directly; there is only one core requirement: **the Crythst classes and the native libraries it packages must both be present on the runtime classpath**.
 
-建议在消费模组的 `fabric.mod.json` 中声明依赖：
+It is recommended to declare the dependency in the consuming mod's `fabric.mod.json`:
 
 ```json
 "depends": {
@@ -43,9 +43,9 @@ dependencies {
 }
 ```
 
-## 3. 最小导入
+## 3. Minimal import
 
-所有公开入口都在 `io.mikaple.crythst.api` 下。先只导入三个东西：
+All public entry points live under `io.mikaple.crythst.api`. Start by importing just three things:
 
 ```java
 import io.mikaple.crythst.api.CrythstApi;
@@ -53,13 +53,13 @@ import io.mikaple.crythst.physics.PhysicsEngine;
 import io.mikaple.crythst.physics.world.PhysicsWorld;
 ```
 
-`CrythstApi.engine()` 是**进程级单例**。不要每个世界、每个 tick 或每次请求都创建新引擎：
+`CrythstApi.engine()` is a **process-wide singleton**. Do not create a new engine for every world, every tick, or every request:
 
 ```java
 PhysicsEngine engine = CrythstApi.engine();
 ```
 
-## 4. 创建第一个物理世界
+## 4. Creating your first physics world
 
 ```java
 import io.mikaple.crythst.physics.body.BodyDef;
@@ -87,15 +87,15 @@ try (PhysicsWorld world = engine.createWorld(
 }
 ```
 
-注意：
+Notes:
 
-- `PhysicsWorld` / `BodyHandle` 的所有调用必须在**同一个线程**上，通常是 Minecraft 服务端线程。
-- 位置单位是米，质量单位是千克，速度单位是米/秒。
-- `CrythstApi.engine()` 的生命周期跟随进程；`PhysicsWorld` 由调用方 `close()`。
+- All calls to `PhysicsWorld` / `BodyHandle` must happen on the **same thread**, usually the Minecraft server thread.
+- Positions are in meters, masses in kilograms, and velocities in meters per second.
+- The lifetime of `CrythstApi.engine()` follows the process; `PhysicsWorld` is `close()`d by the caller.
 
-## 5. 创建第一个体素结构
+## 5. Creating your first voxel structure
 
-普通刚体只是起点。Crythst 的主要能力是把一块方块区域变成可旋转、可碰撞、可交互的物理结构：
+A regular rigid body is only the starting point. Crythst's main capability is turning a region of blocks into a physics structure that can rotate, collide, and be interacted with:
 
 ```java
 import io.mikaple.crythst.math.Transform3d;
@@ -126,9 +126,9 @@ structure.syncRenderPose();
 structure.close();
 ```
 
-## 6. 接入 Minecraft 服务端
+## 6. Integrating with the Minecraft server
 
-纯 `PhysicsWorld` 不依赖 Minecraft；要让 Crythst 自动管理每个 `ServerLevel` 的物理世界、方块逻辑、实体碰撞和同步，使用集成层：
+A plain `PhysicsWorld` does not depend on Minecraft; to have Crythst automatically manage each `ServerLevel`'s physics world, block logic, entity collisions, and synchronization, use the integration layer:
 
 ```java
 import io.mikaple.crythst.integration.minecraft.MinecraftPhysics;
@@ -137,25 +137,25 @@ import io.mikaple.crythst.integration.minecraft.MinecraftPhysics;
 var physics = MinecraftPhysics.get(serverLevel);
 ```
 
-具体生命周期、tick 顺序和线程模型见：
+For details on lifecycle, tick order, and the threading model, see:
 
-- [架构说明](../09-advanced/architecture.md)
-- [物理计时与渲染插值](../01-basics/physics-timing.md)
-- [公开 API](../09-advanced/api.md)
+- [Architecture](../09-advanced/architecture.md)
+- [Physics timing and render interpolation](../01-basics/physics-timing.md)
+- [Public API](../09-advanced/api.md)
 
-## 7. 继续阅读
+## 7. Further reading
 
-按难度顺序：
+In order of difficulty:
 
-1. [基础：方块质量、持久化、物理计时](../01-basics/index.md)
-2. [结构：真实渲染、批量渲染、方块实体](../02-structures/index.md)
-3. [物理：地形、浮力、玩家 OBB、实体碰撞](../03-physics/index.md)
-4. [世界逻辑：void level、边界、分裂、寻路](../04-world-logic/index.md)
-5. [交互：选择、轮廓、挖掘/放置](../05-interaction/index.md)
-6. [多人：同步协议与方块实体](../06-multiplayer-data/index.md)
-7. [渲染与纹理：特殊模型、灰度图、运行时纹理](../07-rendering-textures/index.md)
-8. [传送门：沉浸式渲染与无缝复刻路线](../08-portals/index.md)
-9. [进阶：架构、API、Create 兼容](../09-advanced/index.md)
-10. [许可证与来源审计](../10-license/index.md)
+1. [Basics: block mass, persistence, physics timing](../01-basics/index.md)
+2. [Structures: real rendering, batch rendering, block entities](../02-structures/index.md)
+3. [Physics: terrain, buoyancy, player OBB, entity collisions](../03-physics/index.md)
+4. [World logic: void level, boundaries, splitting, pathfinding](../04-world-logic/index.md)
+5. [Interaction: selection, outline, breaking/placing](../05-interaction/index.md)
+6. [Multiplayer: sync protocol and block entities](../06-multiplayer-data/index.md)
+7. [Rendering and textures: special models, grayscale maps, runtime textures](../07-rendering-textures/index.md)
+8. [Portals: immersive rendering and the seamless replication roadmap](../08-portals/index.md)
+9. [Advanced: architecture, API, Create compatibility](../09-advanced/index.md)
+10. [License and provenance audit](../10-license/index.md)
 
-平台与原生库问题直接看 [平台、原生库与启动器](platforms.md)。
+For platform and native library issues, see [Platforms, native libraries, and launchers](platforms.md) directly.

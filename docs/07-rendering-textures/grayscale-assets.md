@@ -1,10 +1,19 @@
-# 原版钻石灰度资源
+# Vanilla diamond grayscale assets
 
-本文介绍 `src/main/resources/assets/crythst/textures/test/` 下的测试资源集。其中包含转换为严格灰度遮罩的原版 Minecraft 26.3 钻石装备与武器纹理、若干运行时着色公式的输出，以及一张总览图（contact sheet）。
+This document covers the test asset set under
+`src/main/resources/assets/crythst/textures/test/`. It contains vanilla
+Minecraft 26.3 diamond equipment and weapon textures converted to strict
+grayscale masks, several outputs of the runtime tint formula, and a contact
+sheet.
 
-这些遮罩是实体与装备渲染所使用的运行时纹理缓存的输入格式：单个灰度遮罩会在内存中按调色板着色并缓存结果，而不是为每种颜色各附带一张纹理。像素运算位于 `io.mikaple.crythst.client.textures.GrayscaleColorizer`；公式的深入说明参见 [`grayscale-colorization.md`](grayscale-colorization.md)。
+The masks are the input format for the runtime texture cache used by entity and
+equipment rendering: a single grayscale mask is tinted in memory for a palette
+and the result is cached, instead of shipping one texture per colour. The pixel
+maths lives in `io.mikaple.crythst.client.textures.GrayscaleColorizer`; see
+[`grayscale-colorization.md`](grayscale-colorization.md) for the formula in
+depth.
 
-## 1. 目录结构
+## 1. Layout
 
 ```text
 src/main/resources/assets/crythst/textures/test/
@@ -25,13 +34,16 @@ src/main/resources/assets/crythst/textures/test/
 └── grayscale_contact_sheet.png
 ```
 
-所有图像均为 8 位 RGBA PNG，使用直通（非预乘）alpha。物品遮罩为 16x16，人形盔甲层为 64x32，可选的马和鹦鹉螺身体层分别为 64x64 和 128x128。
+All images are 8-bit RGBA PNGs with straight (non-premultiplied) alpha. Item
+masks are 16x16, humanoid armour layers are 64x32, and the optional horse and
+nautilus body layers are 64x64 and 128x128.
 
-## 2. 源纹理
+## 2. Source textures
 
-源文件从映射后的 26.3 jar 中的 `assets/minecraft/textures/...` 读取：
+The sources are read from the mapped 26.3 jar at
+`assets/minecraft/textures/...`:
 
-| Minecraft jar 中的源文件 | 灰度输出 | 尺寸 |
+| Source in the Minecraft jar | Grayscale output | Size |
 | --- | --- | --- |
 | `item/diamond_sword.png` | `grayscale/sword.png` | 16x16 |
 | `item/diamond_spear.png` | `grayscale/spear.png` | 16x16 |
@@ -50,92 +62,127 @@ src/main/resources/assets/crythst/textures/test/
 | `entity/equipment/horse_body/diamond.png` | `grayscale/horse_body.png` | 64x64 |
 | `entity/equipment/nautilus_body/diamond.png` | `grayscale/nautilus_body.png` | 128x128 |
 
-最后四项是可选的额外内容，用于测试非人形装备路径。
+The last four are optional extras that exercise the non-humanoid equipment
+paths.
 
-## 3. 灰度转换
+## 3. Grayscale conversion
 
-每个像素保留其直通 alpha；只重写 RGB。遮罩值 `h` 为 BT.601 亮度：
+Each pixel keeps its straight alpha; only RGB is rewritten. The mask value `h`
+is BT.601 luma:
 
 ```text
 h = round(0.299 * R + 0.587 * G + 0.114 * B)
 ```
 
-舍入方式为四舍五入（half-up）。生成器使用精确整数运算，因此不会混入浮点舍入误差：
+Rounding is half-up. The generator uses exact integer arithmetic so no floating
+point rounding error can leak in:
 
 ```text
 h = (299 * R + 587 * G + 114 * B + 500) / 1000   // integer division
 ```
 
-规则：
+Rules:
 
-* **严格灰度：** 每个像素（包括完全透明像素）都满足 `r == g == b == h`，因此 `GrayscaleColorizer.grayOf` 可以读取任意通道。
-* **Alpha 逐字节保留。** 原版纹理使用二值 alpha（0 或 255），但转换过程并不假设这一点。
-* **不做预乘。** RGB 与 alpha 独立存储。透明像素保留其转换后的（隐藏）RGB，这没有影响，因为着色会复制源 alpha，透明像素仍不可见。
-* 不应用任何颜色配置或伽马校正。PNG 样本被视为 sRGB 字节，与运行时读取 `NativeImage` 的方式一致。
+* **Strict grayscale:** every pixel, including fully transparent pixels, has
+  `r == g == b == h`, so `GrayscaleColorizer.grayOf` can read any channel.
+* **Alpha is preserved byte-for-byte.** The vanilla textures use binary alpha
+  (0 or 255), but the conversion does not assume that.
+* **No premultiplication.** RGB is stored independently of alpha. Transparent
+  pixels keep their converted (hidden) RGB, which is harmless because tinting
+  copies source alpha and transparent pixels stay invisible.
+* No colour profile or gamma correction is applied. The PNG samples are treated
+  as sRGB bytes, matching how the runtime reads a `NativeImage`.
 
-测试资源集有意使用灰度而非法线贴图：公式只需要一个强度通道，而单个通道足以重建每种调色板的明暗层次。
+The test asset set intentionally uses grayscale rather than a normal map: the
+formula only needs one intensity channel, and a single channel is enough to
+reconstruct the shading steps for every palette.
 
-## 4. 着色公式
+## 4. Tint formula
 
-对于基础颜色的输出通道 `R` 和 `0..255` 范围内的遮罩值 `h`：
+For an output channel `R` of a base colour and a mask value `h` in `0..255`:
 
 ```text
 H = 255
 f(R, h) = (1 - |2h/H - 1|) * R + floor(2h/H) * (h - H/2)
 ```
 
-计算后的通道会四舍五入并钳制到 `0..255`。源 alpha 原样复制，从不参与公式。简而言之：黑色遮罩为黑色，中灰为基色，白色遮罩始终为白色。
+The evaluated channel is rounded half-up and clamped to `0..255`. Source alpha
+is copied through unchanged and never participates in the formula. In short:
+black mask is black, mid-gray is the base colour, and a white mask is always
+white.
 
-## 5. 双色描边处理
+## 5. Two-colour outline pass
 
-`GrayscaleColorizer.tintWithOutline` 会应用两次相同公式：
+`GrayscaleColorizer.tintWithOutline` applies the same formula twice:
 
-1. `OutlineMask` 读取**源 alpha**，当一个被覆盖像素的至少一个四邻域（或八邻域）像素为空时，将其标记为描边像素。图像外的像素视为空，因此轮廓会被描边，而透明像素绝不会被描边。
-2. 内部像素使用主色着色；描边像素使用第二种颜色着色。第二种颜色并非平涂：它同样经过 `f(R, h)`，因此其自身的明暗遮罩层次得以保留。
-3. 完全透明的像素原样复制。
+1. `OutlineMask` reads the **source alpha** and marks a covered pixel as an
+   outline pixel when at least one four-neighbour (or eight-neighbour) pixel is
+   empty. Pixels just outside the image count as empty, so the silhouette is
+   outlined, and transparent pixels are never outlined.
+2. Interior pixels are tinted with the primary colour; outline pixels are tinted
+   with the second colour. The second colour is not painted flatly: it goes
+   through `f(R, h)` too, so its own light and dark mask steps survive.
+3. Fully transparent pixels are copied through unchanged.
 
-仓库中的示例使用青色（`0x00FFFF`）作为主色、洋红色（`0xFF00FF`）作为描边色：
+The checked-in examples use cyan (`0x00FFFF`) as the primary and magenta
+(`0xFF00FF`) as the outline:
 
 ```text
 color/sword_cyan_outline_magenta.png
 color/humanoid_cyan_outline_magenta.png
 ```
 
-## 6. 运行时纹理缓存
+## 6. Runtime texture cache
 
-每帧渲染装备时不能重新对 PNG 着色。运行时纹理缓存以 `(遮罩标识, 调色板)` 为键，存储已着色的 `NativeImage`/纹理句柄：
+Rendering equipment per frame must not re-tint a PNG. The runtime texture cache
+is keyed by `(mask identity, palette)` and stores the already-tinted
+`NativeImage`/texture handle:
 
-* 每个装备槽位/层对应一个灰度遮罩（头盔、胸甲、护腿、靴子、马身体、鹦鹉螺身体）。
-* 每种材质/颜色变体对应一个调色板。主色为材质颜色；可选的描边色用于轮廓处理。
-* 缓存在渲染线程上首次使用时填充，同一张着色纹理会被所有穿戴该组合的实体复用。
-* 由于遮罩带有原版 alpha，缓存纹理可以完全像原版装备纹理那样合成，包括 `humanoid` 与 `humanoid_leggings` 的层拆分。
+* One grayscale mask per equipment slot/layer (helmet, chestplate, leggings,
+  boots, horse body, nautilus body).
+* A palette per material/colour variant. The primary colour is the material
+  colour; the optional outline colour is used for the silhouette pass.
+* The cache is populated on first use on the render thread, and the same tinted
+  texture is reused for every entity wearing that combination.
+* Because the mask has the vanilla alpha, the cached texture can be composited
+  exactly like the vanilla equipment texture, including the `humanoid` and
+  `humanoid_leggings` layer split.
 
-`GrayscaleColorizer` 有意不依赖 Minecraft。客户端适配器将 `NativeImage` 的 RGBA 字节转换为 ARGB，调用着色工具，然后再转换回来；通道顺序的陷阱参见 [`grayscale-colorization.md`](grayscale-colorization.md) 第 7 节。
+`GrayscaleColorizer` deliberately has no Minecraft dependency. The client
+adapter converts `NativeImage` RGBA bytes to ARGB, calls the colorizer, and
+converts back; see section 7 of
+[`grayscale-colorization.md`](grayscale-colorization.md) for the channel-order
+pitfall.
 
-## 7. 测试颜色与期望值
+## 7. Tested colours and expected values
 
-测试输出使用以下基础颜色：
+The test outputs use these base colours:
 
-| 名称 | ARGB |
+| Name | ARGB |
 | --- | --- |
-| 青色 | `0xFF00FFFF` |
-| 紫色 | `0xFF8000FF` |
-| 金色 | `0xFFFFD700` |
-| 洋红色（描边） | `0xFFFF00FF` |
+| cyan | `0xFF00FFFF` |
+| purple | `0xFF8000FF` |
+| gold | `0xFFFFD700` |
+| magenta (outline) | `0xFFFF00FF` |
 
-在选定遮罩值下的期望通道值（来自 `GrayscaleColorizer.tintChannel`，并在 `GrayscaleAssetsTest` 中加以断言）：
+Expected channel values at selected mask values (from
+`GrayscaleColorizer.tintChannel`, also asserted in `GrayscaleAssetsTest`):
 
-| 颜色 | `h = 0` | `h = 64` | `h = 128` | `h = 192` | `h = 255` |
+| Colour | `h = 0` | `h = 64` | `h = 128` | `h = 192` | `h = 255` |
 | --- | --- | --- | --- | --- | --- |
-| 青色 `#00FFFF` | `#000000` | `#008080` | `#01FFFF` | `#41BFBF` | `#FFFFFF` |
-| 紫色 `#8000FF` | `#000000` | `#400080` | `#8001FF` | `#8041BF` | `#FFFFFF` |
-| 金色 `#FFD700` | `#000000` | `#806C00` | `#FFD701` | `#BFAB41` | `#FFFFFF` |
+| cyan `#00FFFF` | `#000000` | `#008080` | `#01FFFF` | `#41BFBF` | `#FFFFFF` |
+| purple `#8000FF` | `#000000` | `#400080` | `#8001FF` | `#8041BF` | `#FFFFFF` |
+| gold `#FFD700` | `#000000` | `#806C00` | `#FFD701` | `#BFAB41` | `#FFFFFF` |
 
-测试中的精确校验和来自原版源文件：宽度、高度、alpha 总和、被覆盖像素数，以及被覆盖像素上 BT.601 遮罩值的总和。这样无需嵌入原版纹理字节即可验证 alpha 通道和转换公式。
+The exact checksums in the test come from the vanilla sources: width, height,
+alpha sum, covered pixel count and the sum of the BT.601 mask values over
+covered pixels. That verifies the alpha channel and the conversion formula
+without embedding the vanilla texture bytes.
 
-## 8. 重新生成资源
+## 8. Regenerating the assets
 
-`tools/grayscale_assets.py` 无第三方依赖（仅使用标准库），可自行解码调色板、灰度、RGB 和 RGBA PNG：
+`tools/grayscale_assets.py` is dependency-free (standard library only) and
+decodes palette, grayscale, RGB and RGBA PNGs itself:
 
 ```bash
 # Write all grayscale, colour and contact-sheet images.
@@ -145,12 +192,15 @@ python3 tools/grayscale_assets.py
 python3 tools/grayscale_assets.py --check
 ```
 
-当映射后的 jar 位于其他位置时，使用 `--jar <path>`。默认路径是本项目使用的 26.3 Fabric Loom 缓存。
+Use `--jar <path>` when the mapped jar lives somewhere else. The default path is
+the 26.3 Fabric Loom cache used by this project.
 
-最后运行资源测试：
+Finally run the asset test:
 
 ```bash
 ./gradlew test --no-daemon --tests '*GrayscaleAssetsTest*'
 ```
 
-`grayscale_contact_sheet.png` 将 16 个遮罩按字母顺序排列成 4 列网格，置于深色棋盘格背景上，以便看清透明像素；每个单元格按能容纳 128x128 的最大整数倍缩放。
+`grayscale_contact_sheet.png` arranges the 16 masks alphabetically in a 4-column
+grid on a dark checkerboard so transparent pixels are visible; each cell is
+scaled by the largest integer factor that fits 128x128.

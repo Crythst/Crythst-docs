@@ -1,43 +1,44 @@
-# 多人结构同步（v3）
+# Multiplayer structure sync (v3)
 
-Crythst 可以将服务端物理结构镜像到客户端。服务器拥有权威的物理体和体素体积；
-客户端接收不可变快照，并在不接触服务端 `Level`、Bullet 世界或原生物理体的情况下
-渲染它们。
+Crythst can mirror server-side physics structures to clients. The server owns the
+authoritative bodies and voxel volumes; clients receive immutable snapshots and
+render them without touching a server `Level`, Bullet world, or native body.
 
-这个初始协议版本有意保持务实：
+This first protocol version is intentionally pragmatic:
 
-- 加入 / 维度切换 / 显式请求时发送完整快照，
-- 每个 tick 结束时发送新增、移除、体积变化和姿态的差异，
-- 紧凑调色板 + VarInt 体素单元，
-- 在原版约 1 MiB 自定义负载限制内批量发送快照，
-- 在单独的脏更新负载中同步方块实体 NBT/动画。参见
-  [`multiplayer-block-entities.md`](multiplayer-block-entities.md)。
+- full snapshots on join / dimension change / explicit request,
+- end-of-tick diffs for additions, removals, volume changes and poses,
+- compact palette + VarInt voxel cells,
+- batched snapshots within the vanilla ~1 MiB custom-payload limit,
+- block-entity NBT/animation sync in a separate dirty-update payload. See
+  [`multiplayer-block-entities.md`](multiplayer-block-entities.md).
 
-## 文件
+## Files
 
-| 区域 | 文件 |
+| Area | Files |
 | --- | --- |
-| 线上记录和编解码器 | `io.mikaple.crythst.network.structure.*` |
-| 服务端广播器 / 注册 | `io.mikaple.crythst.integration.fabric.network.StructureSync`、`StructureSyncServer`、`StructureSyncClient`、`StructureSnapshotFactory` |
-| 客户端缓存 | `io.mikaple.crythst.client.network.ClientStructureCache`、`ClientStructureSnapshot`、`ClientBlockEntitySnapshot` |
-| 编解码器测试 | `src/test/java/io/mikaple/crythst/network/structure/StructurePayloadCodecTest.java` |
+| Wire records and codecs | `io.mikaple.crythst.network.structure.*` |
+| Server broadcaster / registration | `io.mikaple.crythst.integration.fabric.network.StructureSync`, `StructureSyncServer`, `StructureSyncClient`, `StructureSnapshotFactory` |
+| Client cache | `io.mikaple.crythst.client.network.ClientStructureCache`, `ClientStructureSnapshot`, `ClientBlockEntitySnapshot` |
+| Codec test | `src/test/java/io/mikaple/crythst/network/structure/StructurePayloadCodecTest.java` |
 
-## 通道
+## Channels
 
-所有通道都在两端的 `StructureSyncProtocol.registerPayloads()` 中注册。
+All channels are registered in `StructureSyncProtocol.registerPayloads()` on
+both physical sides.
 
-| 通道 | 方向 | 记录 | 用途 |
+| Channel | Direction | Record | Purpose |
 | --- | --- | --- | --- |
-| `crythst:structure_snapshot` | S2C | `StructureSnapshotPayload` | 完整或增量快照，一个或多个结构 |
-| `crythst:structure_block_entities` | S2C | `StructureBlockEntityPayload` | 脏/完整方块实体 NBT 和箱子动画 |
-| `crythst:structure_pose` | S2C | `StructurePosePayload` | 已知物理体 id 的批量姿态更新 |
-| `crythst:structure_remove` | S2C | `StructureRemovePayload` | 从客户端缓存移除物理体 id |
-| `crythst:structure_request` | C2S | `StructureRequestPayload` | 请求新的完整快照 |
+| `crythst:structure_snapshot` | S2C | `StructureSnapshotPayload` | full or delta snapshots, one or more structures |
+| `crythst:structure_block_entities` | S2C | `StructureBlockEntityPayload` | dirty/full block-entity NBT and chest animation |
+| `crythst:structure_pose` | S2C | `StructurePosePayload` | batched pose updates for known body ids |
+| `crythst:structure_remove` | S2C | `StructureRemovePayload` | remove body ids from the client cache |
+| `crythst:structure_request` | C2S | `StructureRequestPayload` | ask for a fresh full snapshot |
 
-编解码器针对 `FriendlyByteBuf` 注册，因此也可用于 `RegistryFriendlyByteBuf`
-（它继承自前者）。
+The codecs are registered against `FriendlyByteBuf` and therefore also work
+with `RegistryFriendlyByteBuf` (which extends it).
 
-## 线上格式
+## Wire format
 
 ### `StructureSnapshotPayload`
 
@@ -51,10 +52,10 @@ VarInt     structureCount
   repeated StructureSnapshot
 ```
 
-空的完整同步是单个数据包，带有 `batchCount = 1`、`batchIndex = 0`、
-`replaceAll = true`、`structureCount = 0`；它会清空客户端缓存并采用新的会话/
-维度。增量快照、姿态和移除必须携带相同的 `syncId` 和维度，否则客户端会忽略
-它们。
+An empty full sync is a single packet with `batchCount = 1`, `batchIndex = 0`,
+`replaceAll = true`, `structureCount = 0`; it clears the client cache and adopts
+the new session/dimension. Delta snapshots, poses and removals must carry the
+same `syncId` and dimension or the client ignores them.
 
 ### `StructureSnapshot`
 
@@ -73,9 +74,9 @@ double    colliderMass   // unscaled collider mass
 double[3] centerOfMass   // voxel coordinates
 ```
 
-单元顺序为 `((y - minY) * sizeZ + (z - minZ)) * sizeX + (x - minX)`，与
-`MutableVoxelVolume` 和碰撞体构建器一致。只有实心方块会进入调色板；在常见情况
-下，空单元是单字节 `0`。
+The cell order is `((y - minY) * sizeZ + (z - minZ)) * sizeX + (x - minX)`,
+matching `MutableVoxelVolume` and the collider builder. Solid blocks only enter
+the palette; empty cells are the single byte `0` in the common case.
 
 ### `StructurePosePayload`
 
@@ -88,7 +89,8 @@ VarInt    updateCount
     double[4] rotation quaternion
 ```
 
-客户端会忽略过期会话的更新，以及针对它尚未见过的物理体 id 的更新。
+A client ignores updates from a stale session and updates for body ids it has
+not seen.
 
 ### `StructureRemovePayload`
 
@@ -100,67 +102,73 @@ VarLong[] bodyIds
 
 ### `StructureRequestPayload`
 
-空负载（`StreamCodec.unit`）。
+Empty payload (`StreamCodec.unit`).
 
-## 服务端广播器
+## Server broadcaster
 
-`StructureSyncServer` 挂钩：
+`StructureSyncServer` hooks:
 
-- `ServerPlayConnectionEvents.JOIN` —— 发送玩家当前世界的完整快照。
-- `ServerTickEvents.END_SERVER_TICK` —— 对比每个世界的 `LevelPhysics` 结构，并向
-  该世界中的玩家发送增量。
-- `ServerPlayConnectionEvents.DISCONNECT` —— 丢弃每个玩家的追踪。
-- `ServerLevelEvents.UNLOAD` / `ServerLifecycleEvents.SERVER_STOPPED` —— 清除状态。
-- `StructureRequestPayload` 接收器 —— 重新发送完整快照。
+- `ServerPlayConnectionEvents.JOIN` — send a full snapshot of the player's
+  current level.
+- `ServerTickEvents.END_SERVER_TICK` — diff each level's `LevelPhysics`
+  structures and send deltas to players in that level.
+- `ServerPlayConnectionEvents.DISCONNECT` — drop per-player tracking.
+- `ServerLevelEvents.UNLOAD` / `ServerLifecycleEvents.SERVER_STOPPED` — clear
+  state.
+- `StructureRequestPayload` receiver — re-send a full snapshot.
 
-差异会按物理体 id 追踪 `(pose, volume identity, collider identity)`：
+The diff tracks `(pose, volume identity, collider identity)` per body id:
 
-| 变化 | 数据包 |
+| Change | Packet |
 | --- | --- |
-| 出现物理体 id | 快照批次 |
-| 消失物理体 id | 移除 |
-| `volume()` 或 `collider()` 对象变化 | 新快照 |
-| 姿态平移或旋转超过极小阈值 | 批量姿态更新 |
+| body id appeared | snapshot batch |
+| body id disappeared | remove |
+| `volume()` or `collider()` object changed | fresh snapshot |
+| pose moved or rotated past a tiny threshold | batched pose update |
 
-姿态阈值为平移 1 mm，四元数点积约为 `1e-8`。这避免为静止物理体的浮点噪声发送
-数据包。
+The pose threshold is 1 mm in translation and roughly `1e-8` in quaternion dot
+product. This avoids sending packets for a resting body's floating-point noise.
 
-如果增量无法送达（玩家断开、通道未就绪），玩家会被标记为未同步，并在下一个
-tick 收到完整快照。如果某个结构在之前已发送后变得无法表示，服务器会发送移除，
-以免客户端保留过期方块。
+If a delta cannot be delivered (player disconnecting, channel not ready), the
+player is marked unsynchronised and receives a full snapshot on the next tick.
+If a structure becomes unrepresentable after previously being sent, the server
+sends a remove so clients do not keep stale blocks.
 
-广播器在 `ServerLifecycleEvents.SERVER_STARTED` 上注册其 `END_SERVER_TICK`
-监听器。这发生在所有模组初始化器运行之后，因此差异总会在 `PhysicsTicker` 之后
-运行，并读取当前物理 tick 产生的姿态，与初始化器顺序无关。
+The broadcaster registers its `END_SERVER_TICK` listener on
+`ServerLifecycleEvents.SERVER_STARTED`. That happens after every mod
+initializer has run, so the diff always runs after `PhysicsTicker` and reads the
+pose produced by the current physics tick, regardless of initializer order.
 
-## 负载限制与批处理
+## Payload limits and batching
 
-常量位于 `StructureSyncLimits`。
+Constants live in `StructureSyncLimits`.
 
-| 常量 | 值 | 含义 |
+| Constant | Value | Meaning |
 | --- | --- | --- |
-| `PROTOCOL_VERSION` | 3 | 布局变化时递增 |
-| `MAX_CELLS` | 1,048,576 | 单个结构中的最大体素数 |
-| `MAX_PALETTE` | 4,096 | 最大不同方块状态数 |
-| `MAX_STRUCTURES_PER_BATCH` | 4,096 | 每个数据包的结构/移除数 |
-| `MAX_POSE_UPDATES` | 4,096 | 每个数据包的姿态更新数 |
-| `TARGET_BATCH_BYTES` | 512 KiB | 软快照数据包目标 |
-| `MAX_STRUCTURE_BYTES` | 768 KiB | 超过此值的单个结构会被跳过 |
-| `MAX_PAYLOAD_BYTES` | 1 MiB | 原版自定义负载上限 |
+| `PROTOCOL_VERSION` | 3 | bump when layouts change |
+| `MAX_CELLS` | 1,048,576 | maximum voxels in one structure |
+| `MAX_PALETTE` | 4,096 | maximum distinct block states |
+| `MAX_STRUCTURES_PER_BATCH` | 4,096 | structures / removals per packet |
+| `MAX_POSE_UPDATES` | 4,096 | pose updates per packet |
+| `TARGET_BATCH_BYTES` | 512 KiB | soft snapshot packet target |
+| `MAX_STRUCTURE_BYTES` | 768 KiB | single structure is skipped above this |
+| `MAX_PAYLOAD_BYTES` | 1 MiB | vanilla custom-payload ceiling |
 
-快照以**结构为粒度**批处理：在下一个结构会超过 `TARGET_BATCH_BYTES` 之前刷新
-批次。v3 中没有结构内分块，因此大于 `MAX_STRUCTURE_BYTES`（或大于 `MAX_CELLS`）
-的单个结构会被跳过并由服务器记录日志，而不是断开客户端连接。如果以后添加结构
-内分块，应通过体积块索引扩展 `StructureSnapshotPayload`，而不是静默更改现有
-字段。
+Snapshots are batched **at structure granularity**: a batch is flushed before
+the next structure would exceed `TARGET_BATCH_BYTES`. There is no intra-structure
+chunking in v3, so a single structure larger than `MAX_STRUCTURE_BYTES` (or
+larger than `MAX_CELLS`) is skipped and logged by the server instead of
+disconnecting the client. If intra-structure chunking is added later, it should
+extend `StructureSnapshotPayload` with a volume chunk index rather than change
+the existing fields silently.
 
-## 客户端缓存
+## Client cache
 
-`ClientStructureCache` 是一个被动的不可变映射缓存。`StructureSyncClient` 中的
-接收器会调用 `context.client().execute(...)`，因此所有变更和读取都发生在客户端
-线程上。它从不读取服务端世界。
+`ClientStructureCache` is a passive, immutable-map cache. Receivers in
+`StructureSyncClient` call `context.client().execute(...)`, so all mutations and
+reads happen on the client thread. It never reads a server world.
 
-API：
+API:
 
 ```java
 ClientStructureCache.snapshots();     // Collection<ClientStructureSnapshot>
@@ -172,7 +180,7 @@ ClientStructureCache.clear();         // disconnect
 StructureSync.requestFullSync();       // optional client-side resync
 ```
 
-`ClientStructureSnapshot` 暴露：
+`ClientStructureSnapshot` exposes:
 
 ```java
 long bodyId();
@@ -189,12 +197,13 @@ Vector3d centerOfMass();              // voxel coordinates
 Vector3d centerOfMassOffset();        // metres
 ```
 
-`palette()` / `cells()` 返回的数组是副本。姿态更新共享内部体积数组，因此是
-O(1)，而不是复制整个网格。`pose()` 是最近收到的线上姿态；渲染器通常应改为调用
-`ClientStructureCache#interpolatedPose(bodyId, frameNanos)`，它会采样本地结构也
-使用的每物理体 `PoseTimeline`。
+Arrays returned by `palette()` / `cells()` are copies. Pose updates share the
+internal volume arrays, so they are O(1) rather than copying a whole grid.
+`pose()` is the newest received wire pose; renderers should normally call
+`ClientStructureCache#interpolatedPose(bodyId, frameNanos)` instead, which
+samples the per-body `PoseTimeline` used by local structures as well.
 
-### 渲染器示例
+### Renderer example
 
 ```java
 final long frameNanos = System.nanoTime();
@@ -226,15 +235,16 @@ for (ClientStructureSnapshot structure : ClientStructureCache.snapshots()) {
 }
 ```
 
-对于移动中的结构，姿态更新每个服务器 tick 到达一次。客户端会将每个收到的姿态
-送入每物理体的 `PoseTimeline`，它会把最新姿态延迟一个平滑接收间隔，并且从不
-外推。因此本地和网络结构使用相同的时间戳采样器；传送和完整重新同步会直接跳变，
-而不是在间断处进行插值。
+Pose updates arrive once per server tick for moving structures. The client
+feeds each received pose into the per-body `PoseTimeline`, which delays the
+newest pose by one smoothed receive interval and never extrapolates. Local and
+network structures therefore use the same timestamped sampler; teleports and
+full resyncs snap instead of interpolating across a discontinuity.
 
-## 注册
+## Registration
 
-添加到通用初始化器（`CrythstFabric.onInitialize()`）中，位于
-`PhysicsTicker.register()` 之后：
+Add to the common initializer (`CrythstFabric.onInitialize()`), after
+`PhysicsTicker.register()`:
 
 ```java
 import io.mikaple.crythst.integration.fabric.network.StructureSync;
@@ -245,8 +255,8 @@ PhysicsTicker.register();
 StructureSync.registerCommon();
 ```
 
-添加到客户端初始化器（`CrythstClient.onInitializeClient()`）中，位于渲染器
-注册之前：
+Add to the client initializer (`CrythstClient.onInitializeClient()`), before
+renderer registration:
 
 ```java
 import io.mikaple.crythst.integration.fabric.network.StructureSync;
@@ -258,18 +268,18 @@ public void onInitializeClient() {
 }
 ```
 
-`registerPayloads()` 是幂等的，因此两个入口点都可以安全地通过 `StructureSync`
-调用。
+`registerPayloads()` is idempotent, so both entrypoints may call through
+`StructureSync` safely.
 
-## 诊断
+## Diagnostics
 
-使用以下方式启用数据包级日志：
+Enable packet-level logging with:
 
 ```text
 -Dcrythst.debug.structureSync=true
 ```
 
-状态字符串始终可用，无需启用日志：
+Status strings are always available without enabling logs:
 
 ```java
 StructureSync.serverStatusText(); // levels, tracked/sent counts, sessions, skipped bodies, last error
@@ -277,49 +287,62 @@ StructureSync.clientStatusText(); // structures, revision, syncId, dimension, la
 StructureSync.logClientStatus();  // logs the client status once
 ```
 
-命令或调试叠加层可以直接调用这些方法。它们包含计数、修订、最后批次、维度和
-跳过物理体诊断，用于判断客户端是否与服务端处于相同会话/维度。
+A command or debug overlay can call these directly. They include the counts,
+revision, last batch, dimension and skipped-body diagnostics required to tell
+whether the client is on the same session/dimension as the server.
 
-## 注意事项
+## Caveats
 
-- **方块状态注册表 id 不可跨版本或模组集移植。** 调色板使用
-  `Block.getId(state)` / `Block.stateById(id)`。客户端和服务端必须具有相同的
-  方块注册表。未来版本应发送方块注册表名称及属性值，以实现跨版本兼容。
-- **方块实体有自己的 v3 负载。** 当服务器能够捕获其 NBT 时，箱子、告示牌、刷怪
-  笼等会使用真实方块实体渲染器渲染。极大或不可序列化的模组状态会回退到方块
-  模型；参见 [`multiplayer-block-entities.md`](multiplayer-block-entities.md)。
-- **可变体积状态来自交互边表。** `MutableVoxelVolume` 只暴露实心性，因此在
-  `BlockVoxelVolume` 情况下，`StructureSnapshotFactory` 会读取
-  `StructureBlockStates`，并对没有记录状态的单元回退到 `Blocks.STONE`。持久化
-  会将 `RestoredStructureVolume` 状态镜像到该边表中，因此恢复的结构会保留其
-  外观；既不是 `BlockVoxelVolume` 也未被镜像的自定义 `StatefulVoxelVolume` 会
-  回退到石头。
-- **体积变化检测使用对象身份。** `PhysicsStructure.reindex` 现在会安装替换体积
-  并重建碰撞体，差异会观察到两者。原地修改体积而**不**重新索引仍不会被检测到，
-  并且还会让物理碰撞体保持陈旧；编辑后请调用 `PhysicsStructure.reindex(...)`
-  （以及 `LevelPhysics.refreshStructure(...)`）。
-- **结构 id 是每世界的，而非全局的。** 每次完整同步都会携带每玩家的 `syncId`
-  以及维度。来自另一个会话的姿态/移除/增量数据包会被忽略，并且客户端在客户端
-  世界维度变化时会清空缓存，即使新的完整同步被延迟。
-- **结构姿态已经包含质心偏移。** 客户端批次渲染器通过线上结构姿态映射未偏移的
-  体素坐标；再次减去线上质心会导致几何体双重偏移。
-- **渲染和碰撞采样不同的网络姿态。** 渲染和选择使用延迟的 `PoseTimeline` 采样，
-  而客户端移动碰撞源直接使用 `ClientStructureSnapshot.pose()`。对于快速移动的
-  远程结构，碰撞表面可能比渲染轮廓领先一个同步间隔。
-- **没有安装 Crythst 的客户端会被跳过。** `ServerPlayNetworking.canSend` 会限制
-  所有发送，因此原版/其他客户端不受影响。
-- **C2S 请求没有速率限制。** 恶意客户端可以刷 `structure_request` 并强制重复
-  发送完整快照。如果服务器暴露给不受信任的客户端，请添加冷却或权限检查。
-- **没有压缩。** 调色板和 VarInt 单元让常见情况保持较小，但大型异构结构可能
-  接近上限。如果经过协商，压缩可以作为新的负载标志添加，而不会破坏 v3 解码。
-- **每个变化的结构只发送一个快照。** tick 期间的编辑会在下一个
-  `END_SERVER_TICK` 合并；中间状态永远不会被发送。
+- **Block-state registry ids are not portable across versions or mod sets.**
+  The palette uses `Block.getId(state)` / `Block.stateById(id)`. Client and
+  server must have the same block registry. A future version should send block
+  registry names plus property values for cross-version compatibility.
+- **Block entities have their own v3 payload.** Chests, signs, spawners, etc.
+  render with their real block-entity renderer when the server can capture their
+  NBT. Extremely large or non-serialisable modded state falls back to the block
+  model; see [`multiplayer-block-entities.md`](multiplayer-block-entities.md).
+- **Mutable volume states come from the interaction side table.**
+  `MutableVoxelVolume` only exposes solidity, so after the `BlockVoxelVolume`
+  case `StructureSnapshotFactory` reads `StructureBlockStates` and falls back to
+  `Blocks.STONE` for cells without a recorded state. Persistence mirrors
+  `RestoredStructureVolume` states into that side table, so restored structures
+  keep their appearance; a custom `StatefulVoxelVolume` that is neither a
+  `BlockVoxelVolume` nor mirrored falls back to stone.
+- **Volume-change detection uses object identity.** `PhysicsStructure.reindex`
+  now installs the replacement volume and rebuilds the collider, both of which
+  the diff observes. Mutating a volume in place *without* reindexing is still
+  not detected and would also leave the physics collider stale; call
+  `PhysicsStructure.reindex(...)` (and `LevelPhysics.refreshStructure(...)`)
+  after edits.
+- **Structure ids are per-level, not global.** Each full sync carries a
+  per-player `syncId` plus the dimension. Pose/remove/delta packets from another
+  session are ignored, and the client clears its cache on a client-level
+  dimension change even if the new full sync is delayed.
+- **Structure pose already includes the COM offset.** The client batch renderer
+  maps unshifted voxel coordinates through the wire structure pose; subtracting
+  the wire COM a second time would double-shift the geometry.
+- **Rendering and collision sample different network poses.** Rendering and
+  selection use the delayed `PoseTimeline` sample, while the client movement
+  collision source uses `ClientStructureSnapshot.pose()` directly. On a
+  fast-moving remote structure the collision surface can be one sync interval
+  ahead of the rendered outline.
+- **Clients without Crythst are skipped.** `ServerPlayNetworking.canSend` gates
+  all sends, so a vanilla/other client is unaffected.
+- **The C2S request is not rate-limited.** A malicious client could spam
+  `structure_request` and force repeated full snapshots. Add a cooldown or
+  permission check if the server is exposed to untrusted clients.
+- **No compression.** Palettes and VarInt cells keep the common case small, but
+  a large heterogeneous structure can approach the cap. Compression can be
+  added as a new payload flag without breaking v3 decoding if negotiated.
+- **One snapshot per changed structure.** Edits during a tick are coalesced at
+  the next `END_SERVER_TICK`; intermediate states are never sent.
 
-## 测试
+## Test
 
 ```bash
 ./gradlew test --tests 'io.mikaple.crythst.network.structure.StructurePayloadCodecTest' --no-daemon
 ```
 
-该测试是纯编解码器往返测试（`FriendlyByteBuf` + `Unpooled`），不会启动服务器或
-客户端。它覆盖快照、姿态、移除和请求负载以及防御性验证。
+The test is pure codec round-tripping (`FriendlyByteBuf` + `Unpooled`) and does
+not start a server or client. It covers snapshot, pose, remove and request
+payloads plus defensive validation.

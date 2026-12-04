@@ -1,26 +1,33 @@
-# 调试渲染（F3 + F6）
+# Debug rendering (F3 + F6)
 
-Crythst 不再无条件绘制物理线框，也不再使用 `/crythst debug` 作为叠加层总开关。叠加层现在是普通的原版调试条目，在 **F3 + F6 → Debug Renderers** 中配置。
+Crythst no longer draws physics wireframes unconditionally and no longer uses
+`/crythst debug` as the master overlay switch. The overlays are normal vanilla
+debug entries, configured in **F3 + F6 → Debug Renderers**.
 
-## 条目与默认值
+## Entries and defaults
 
-`DebugScreenEntriesMixin` 在 `DebugScreenEntries` 中注册这些条目。`crythst:physics*` 条目属于渲染器类别，没有默认配置档（profile），因此在玩家启用之前，原版会将它们报告为 `NEVER`。`crythst:structure_target` 作为 `IN_OVERLAY` 添加到每个配置档中。
+`DebugScreenEntriesMixin` registers the entries in `DebugScreenEntries`. The
+`crythst:physics*` entries are renderer-category entries with no default
+profile, so vanilla reports them as `NEVER` until the player enables them.
+`crythst:structure_target` is added to every profile as `IN_OVERLAY`.
 
-| 条目 | 类别 | 默认值 | 绘制内容 |
+| Entry | Category | Default | What it draws |
 | --- | --- | --- | --- |
-| `crythst:physics` | 渲染器 | `NEVER` | 总开关：启用下方每一层。 |
-| `crythst:physics_colliders` | 渲染器 | `NEVER` | 每个结构的每个合并碰撞体 `VoxelBox`，按材质着色，外加自定义分数碰撞体部件。 |
-| `crythst:physics_bounds` | 渲染器 | `NEVER` | 结构的有向包围盒、其世界 AABB，以及带 `active`/`sleeping` 的 `crythst #id` 标签。 |
-| `crythst:physics_dynamics` | 渲染器 | `NEVER` | 结构原点、质心、原点→质心连线，以及结构局部的前/上/右轴。 |
-| `crythst:physics_contacts` | 渲染器 | `NEVER` | 物理原点、重力/向上箭头，以及来自调试快照的接触点/法线。 |
-| `crythst:physics_bodies` | 渲染器 | `NEVER` | 为非结构、非地形、非静态的松散动态/运动学物理体绘制填充 OBB。 |
-| `crythst:structure_target` | 屏幕文本 | `IN_OVERLAY` | 准星所指结构体素的 F3 文本。 |
+| `crythst:physics` | renderer | `NEVER` | Master switch: enables every layer below. |
+| `crythst:physics_colliders` | renderer | `NEVER` | Every merged collider `VoxelBox` of every structure, coloured by material, plus custom fractional collider parts. |
+| `crythst:physics_bounds` | renderer | `NEVER` | The structure's oriented bounding box, its world AABB, and a `crythst #id` label with `active`/`sleeping`. |
+| `crythst:physics_dynamics` | renderer | `NEVER` | Structure origin, centre of mass, the origin→COM line, and the structure-local forward/up/right axes. |
+| `crythst:physics_contacts` | renderer | `NEVER` | Physics origin, gravity/up arrows, and contact points/normals from the debug snapshot. |
+| `crythst:physics_bodies` | renderer | `NEVER` | Filled OBBs for loose dynamic/kinematic bodies that are not structures, terrain or static. |
+| `crythst:structure_target` | screen text | `IN_OVERLAY` | F3 text for the structure voxel under the crosshair. |
 
-`crythst:physics` 严格来说是一个总开关。各个层也可以单独启用；同时启用总开关和单层是幂等的，因为每层每帧只会输出一次。
+`crythst:physics` is strictly a master switch. Individual layers can also be
+enabled on their own; enabling both is idempotent because each layer is only
+emitted once per frame.
 
-## `structure_target` 显示什么
+## What `structure_target` shows
 
-当 `Minecraft.hitResult` 为 `StructureBlockHitResult` 时，该文本条目会添加：
+When `Minecraft.hitResult` is a `StructureBlockHitResult`, the text entry adds:
 
 ```text
 Crythst structure body #<body id>
@@ -30,34 +37,76 @@ Structure pose: (<x>, <y>, <z>) scale <blockScale>
 World hit: (<x>, <y>, <z>) face <world face>
 ```
 
-它不绘制几何体，并且只要客户端拥有已同步的结构命中，就能在多人游戏中工作。
+It does not draw geometry and works in multiplayer whenever the client has a
+synced structure hit.
 
-## 每个物理层绘制什么
+## What each physics layer draws
 
-- **碰撞体。** `PhysicsGizmoRenderer.emitColliders` 遍历 `StructureRenderState.collider().boxes()`，并以结构的插值姿态绘制每个合并盒。它还会用黄色绘制 `customParts()`，这些是具有分数碰撞形状方块的精确 Bullet 复合子体。
-- **包围盒。** `emitBounds` 绘制外部 OBB（青色边缘/填充）、世界空间 AABB（蓝绿色）以及一个公告板标签。标签后缀来自调试快照中匹配的 `BodyDebugInfo`。
-- **动力学。** `emitDynamics` 绘制结构原点、质心以及三条局部轴。轴长度由碰撞体高度推导，因此小结构也能保持可读。
-- **接触点。** `emitContacts` 绘制物理原点、世界 `up` 和重力方向，然后绘制 `PhysicsDebugSnapshot#contacts()` 中的每个 `ContactPoint` 及其法线。
-- **物理体。** `LooseBodyRenderer.emit` 从调试快照中为非结构、非地形且非静态的物理体绘制 OBB。`/crythst cube` 是创建此类物理体的常见方式。
+- **Colliders.** `PhysicsGizmoRenderer.emitColliders` walks
+  `StructureRenderState.collider().boxes()` and draws each merged box in the
+  structure's interpolated pose. It also draws `customParts()` in yellow, which
+  are the exact Bullet compound children for blocks with fractional collision
+  shapes.
+- **Bounds.** `emitBounds` draws the outer OBB (cyan edge/fill), the world-space
+  AABB (teal), and a billboard label. The label suffix comes from the matching
+  `BodyDebugInfo` in the debug snapshot.
+- **Dynamics.** `emitDynamics` draws the structure origin, the centre of mass,
+  and three local axes. The axis length is derived from the collider height, so
+  small structures remain readable.
+- **Contacts.** `emitContacts` draws the physics origin, world `up` and gravity
+  directions, then every `ContactPoint` and its normal from
+  `PhysicsDebugSnapshot#contacts()`.
+- **Bodies.** `LooseBodyRenderer.emit` draws OBBs from the debug snapshot for
+  bodies that are not structures, not terrain and not static. `/crythst cube`
+  is the usual way to create one.
 
-所有结构层都通过 `PhysicsStructure#renderStateAt(frameNanos)` 采样 `StructureRenderState`，即与普通结构渲染和选择相同的时间戳 `PoseTimeline`。
+All structure layers sample `StructureRenderState` through
+`PhysicsStructure#renderStateAt(frameNanos)`, i.e. the same timestamped
+`PoseTimeline` as normal structure rendering and selection.
 
-## 数据来源与限制
+## Data source and limitations
 
-`CrythstPhysicsDebugRenderer` 仅在 `crythst:physics` 启用期间被加入原版的活动渲染器列表。它读取 `ClientPhysicsView`，后者每个客户端刻由 `LevelPhysics.renderStructures()` 和 `LevelPhysics.renderDebugSnapshot()` 填充一次。
+`CrythstPhysicsDebugRenderer` is added to vanilla's active renderer list only
+while `crythst:physics` is enabled. It reads `ClientPhysicsView`, which is fed
+from `LevelPhysics.renderStructures()` and
+`LevelPhysics.renderDebugSnapshot()` once per client tick.
 
-- **物理层仅限单人游戏。** `ClientPhysicsView` 需要集成服务器。专用多人客户端没有本地 `LevelPhysics`，因此 `crythst:physics*` 层不会绘制任何内容。结构渲染、选择和实体碰撞仍可通过 `ClientStructureCache` 工作；调试叠加层则不行。
-- **接触点通常为空。** 当前集成始终发布调试快照，但不会自动调用 `PhysicsWorld#setDebugContactCapture(true)`。因此，除非调用方显式启用捕获，`contacts` 为空；接触点层仍会显示原点以及重力/向上轴。
-- **`/crythst debug` 是遗留开关。** 它在运行时翻转 `CrythstConfig#debug`（不保存配置），但 F3 + F6 条目会忽略该字段，快照无论如何都会发布。请使用 F3 + F6 控制叠加层。
-- **调试层不进行逐方块状态渲染。** 碰撞体显示的是合并后的物理盒，而非单个方块模型。若要查看可视方块网格，请使用普通结构渲染器。
-- **调试层是只读的。** 它们从不修改物理体、姿态或碰撞体。
+- **Singleplayer only for the physics layers.** `ClientPhysicsView` requires an
+  integrated server. A dedicated multiplayer client has no local `LevelPhysics`,
+  so the `crythst:physics*` layers draw nothing. Structure rendering, selection
+  and entity collision still work from `ClientStructureCache`; the debug
+  overlays do not.
+- **Contacts are usually empty.** The current integration always publishes the
+  debug snapshot, but it does not call
+  `PhysicsWorld#setDebugContactCapture(true)` automatically. `contacts` is
+  therefore empty unless a caller explicitly enables capture; the contacts
+  layer still shows the origin and gravity/up axes.
+- **`/crythst debug` is a legacy switch.** It flips `CrythstConfig#debug` at
+  runtime (without saving the config), but the F3 + F6 entries ignore that field
+  and the snapshot is published regardless. Use F3 + F6 to control the overlay.
+- **No per-block state rendering in debug layers.** Colliders show merged
+  physics boxes, not individual block models. Use the normal structure renderer
+  for the visual block grid.
+- **Debug layers are read-only.** They never mutate a body, pose or collider.
 
-## F3 + B 玩家碰撞箱
+## F3 + B player hitboxes
 
-原版的 `EntityHitboxDebugRenderer` 总是绘制一个轴对齐盒。对于具有方向重力的玩家，该盒是错误的：碰撞形状是一个 OBB，其局部 `+Y` 跟随 `PlayerGravity.up(player)`。
+Vanilla's `EntityHitboxDebugRenderer` always draws an axis-aligned box. For a
+player with directional gravity that box is wrong: the collision shape is an
+OBB whose local `+Y` follows `PlayerGravity.up(player)`.
 
-`EntityHitboxDebugRendererMixin` 会为这些玩家取消 `showHitboxes`，而 `PlayerObbDebugRenderer`（在 `ENTITY_HITBOXES` 启用时注册）会绘制与碰撞处理相同的 OBB。其脚部锚点就是实体位置，因此其中心为 `position + up * (bbHeight / 2)`，并会按实体的渲染插值进行偏移，使其与渲染出的角色模型重合。相机、角色模型和该 OBB 都使用同一脚部坐标系以及 `PlayerGravity.viewRotation` / `up`；参见 [player-gravity-camera.md](../03-physics/player-gravity-camera.md)。
+`EntityHitboxDebugRendererMixin` cancels `showHitboxes` for those players, and
+`PlayerObbDebugRenderer` (registered while `ENTITY_HITBOXES` is enabled) draws
+the same OBB the collision pass uses. Its feet anchor is the entity position,
+so its centre is `position + up * (bbHeight / 2)`, and it is shifted by the
+entity's render interpolation so it coincides with the rendered avatar. The
+camera, avatar and this OBB all consume the same feet frame and
+`PlayerGravity.viewRotation` / `up`; see
+[player-gravity-camera.md](../03-physics/player-gravity-camera.md).
 
-## 相关诊断
+## Related diagnostics
 
-`/crythst timing`、`/crythst align` 和 `/crythst entitydebug` 是命令行诊断工具，不需要启用任何调试条目。参见 [physics-timing.md](../01-basics/physics-timing.md) 和 [entity-physics-collision.md](../03-physics/entity-physics-collision.md)。
+`/crythst timing`, `/crythst align` and `/crythst entitydebug` are command-line
+diagnostics and do not require any debug entry to be enabled. See
+[physics-timing.md](../01-basics/physics-timing.md) and
+[entity-physics-collision.md](../03-physics/entity-physics-collision.md).

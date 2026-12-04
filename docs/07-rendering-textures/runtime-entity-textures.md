@@ -1,34 +1,41 @@
-# 运行时实体纹理
+# Runtime entity textures
 
-本文介绍 `io.mikaple.crythst.client.textures.runtime` 中的运行时灰度纹理管线。它将灰度 PNG 转换为已着色的 `DynamicTexture`，立即通过原版 `TextureManager` 注册，并以 `Identifier` 或现成的 `RenderType` 形式提供给实体渲染使用。
+This document describes the runtime grayscale texture pipeline in
+`io.mikaple.crythst.client.textures.runtime`. It turns a grayscale PNG into a
+tinted `DynamicTexture`, registers it immediately with the vanilla
+`TextureManager`, and exposes it as an `Identifier` or a ready-made
+`RenderType` for entity rendering.
 
-该管线复用 [`GrayscaleColorizer`](grayscale-colorization.md) 中的纯 Java 遮罩运算。它从不触发资源包或数据包重载。
+The pipeline reuses the pure-Java mask maths from
+[`GrayscaleColorizer`](grayscale-colorization.md). It never triggers a resource
+pack or data pack reload.
 
-## 1. 文件
+## 1. Files
 
-| 文件 | 作用 |
+| File | Role |
 | --- | --- |
-| `client/textures/runtime/RuntimeTextureKey.java` | 纯 record：规范化颜色并构建确定性的动态标识符路径。不依赖 Minecraft。 |
-| `client/textures/runtime/RuntimeTextureCache.java` | 加载灰度 PNG、为其着色、创建 `DynamicTexture`、注册它，并管理其生命周期。 |
-| `client/textures/runtime/EntityGrayscaleTextures.java` | 面向实体的门面：`textureFor(...)` 以及 `armor`、`entityCutout`、`entitySolid`、`entityTranslucent`、物品变体。 |
-| `client/textures/runtime/RuntimeArmorTextures.java` | 可选的钻石盔甲演示；除非设置 JVM 属性，否则禁用。 |
-| `client/textures/runtime/mixin/EquipmentLayerRendererRuntimeTextureMixin.java` | 可选的 26.3 盔甲钩子，仅由 `crythst-texture.mixins.json` 加载。 |
-| `resources/crythst-texture.mixins.json` | 独立的 mixin 配置，由本仓库的 `fabric.mod.json` 注册。除非设置 JVM 属性，否则其中的演示保持禁用。 |
-| `test/.../RuntimeTextureCacheTest.java` | 纯键/标识符及着色工具集成测试。 |
+| `client/textures/runtime/RuntimeTextureKey.java` | Pure record: normalises colours and builds the deterministic dynamic identifier path. No Minecraft dependency. |
+| `client/textures/runtime/RuntimeTextureCache.java` | Loads the grayscale PNG, tints it, creates a `DynamicTexture`, registers it, and owns its lifetime. |
+| `client/textures/runtime/EntityGrayscaleTextures.java` | Entity-facing facade: `textureFor(...)` plus `armor`, `entityCutout`, `entitySolid`, `entityTranslucent`, item variants. |
+| `client/textures/runtime/RuntimeArmorTextures.java` | Opt-in diamond-armor demonstration; disabled unless a JVM property is set. |
+| `client/textures/runtime/mixin/EquipmentLayerRendererRuntimeTextureMixin.java` | Optional 26.3 armor hook, loaded only by `crythst-texture.mixins.json`. |
+| `resources/crythst-texture.mixins.json` | Separate mixin config, registered by this repository's `fabric.mod.json`. The demo inside it stays disabled unless the JVM property is set. |
+| `test/.../RuntimeTextureCacheTest.java` | Pure key/identifier and colorizer integration tests. |
 
-演示使用的内置遮罩位于 `assets/crythst/textures/test/grayscale/` 下：
+The bundled masks used by the demo live under
+`assets/crythst/textures/test/grayscale/`:
 
-| 遮罩 | 尺寸 | 用途 |
+| Mask | Size | Use |
 | --- | --- | --- |
-| `humanoid_diamond.png` | 64x32 | 人形盔甲层 1 |
-| `humanoid_leggings_diamond.png` | 64x32 | 人形盔甲层 2 |
-| `horse_body_diamond.png` | 64x64 | 马身体盔甲 |
-| `nautilus_body_diamond.png` | 128x128 | 鹦鹉螺身体盔甲 |
-| `*.png` | 16x16 | 物品遮罩 |
+| `humanoid_diamond.png` | 64x32 | humanoid armor layer 1 |
+| `humanoid_leggings_diamond.png` | 64x32 | humanoid armor layer 2 |
+| `horse_body_diamond.png` | 64x64 | horse body armor |
+| `nautilus_body_diamond.png` | 128x128 | nautilus body armor |
+| `*.png` | 16x16 | item masks |
 
-## 2. 快速开始
+## 2. Quick start
 
-为实体层生成标识符和渲染类型：
+Generate an identifier and a render type for an entity layer:
 
 ```java
 Identifier mask = Identifier.fromNamespaceAndPath(
@@ -42,86 +49,124 @@ RenderType outlined = EntityGrayscaleTextures.armor(
         mask, 0xFF55DDDD, 0xFF0B6666);
 ```
 
-对于相同的 `(source, primary, outline)` 元组，标识符是稳定的。第二次调用会返回现有标识符，不会上传另一张纹理。
+The identifier is stable for the same `(source, primary, outline)` tuple. A
+second call returns the existing identifier and does not upload another texture.
 
-`textureFor` 必须在客户端/渲染线程上运行。从其他线程使用时：
+`textureFor` must run on the client/render thread. From another thread use:
 
 ```java
 EntityGrayscaleTextures.textureForAsync(mask, 0xFF55DDDD)
         .thenAccept(texture -> { /* render-thread completion */ });
 ```
 
-## 3. 无重载保证
+## 3. No-reload guarantee
 
-该实现有意不包含对以下内容的调用：
+The implementation deliberately contains no call to:
 
 * `Minecraft.reloadResourcePacks()`
 * `TextureManager.reload(...)`
-* `ResourceManager` 重载机制
+* `ResourceManager` reload machinery
 * `TextureManager.registerForNextReload(...)`
 
-客户端 `ResourceManager` 的唯一用途是通过 `getResource(sourceId)` 读取灰度 PNG。读取资源不会启动重载。注册是直接、即时的 `TextureManager.register(id, texture)`。
+The only use of the client `ResourceManager` is
+`getResource(sourceId)` to read the grayscale PNG. Reading a resource does not
+start a reload. Registration is a direct, immediate
+`TextureManager.register(id, texture)`.
 
-这与资源包重载不同：
+This is different from a resource-pack reload:
 
-| 操作 | 作用 | 对生成纹理的影响 |
+| Operation | What it does | Effect on generated textures |
 | --- | --- | --- |
-| `/reload` 或资源包变更 | 重新读取包资源、模型、图集、着色器；原版纹理重载会重新运行 `ReloadableTexture` | 生成的 `DynamicTexture` **不是** `ReloadableTexture`，因此原版会跳过它们。它们保持注册状态。 |
-| `RuntimeTextureCache.get(...)` | 读取一张灰度 PNG、为像素着色、创建一个 GPU 纹理并注册 | 即时生效；下一帧可见 |
-| `RuntimeTextureCache.clear()` / `releaseAll()` | 注销并关闭生成的纹理 | 它们消失；下一次 `get` 会创建新纹理 |
+| `/reload` or resource-pack change | Re-reads pack resources, models, atlases, shaders; vanilla texture reload re-runs `ReloadableTexture`s | Generated `DynamicTexture`s are **not** `ReloadableTexture`s, so vanilla skips them. They remain registered. |
+| `RuntimeTextureCache.get(...)` | Reads one grayscale PNG, tints pixels, creates one GPU texture, registers it | Immediate; visible next frame |
+| `RuntimeTextureCache.clear()` / `releaseAll()` | Unregisters and closes generated textures | They disappear; next `get` creates a new texture |
 
-由于生成的纹理不可重载，它们在重载后也不会被重新上传。如果调用方在更改自己的调色板/配置后希望重新生成输出，则必须显式调用 `release(...)` 或 `clear()`。
+Because the generated textures are not reloadable, they also do not get
+re-uploaded after a reload. If a caller wants regenerated output after changing
+its own palette/config, it must call `release(...)` or `clear()` explicitly.
 
-## 4. 26.3 上传细节
+## 4. 26.3 upload details
 
-`DynamicTexture` 在 26.3 中改变了形态：
+`DynamicTexture` changed shape in 26.3:
 
-* `DynamicTexture(Supplier<String>, NativeImage)` 构造函数会分配一个单 mip 的 **`RGBA8_UNORM`** GPU 纹理，并自行调用 `upload()` **一次**。不要再调用 `upload()`；否则会第二次上传。
-* `NativeImage.read(InputStream)` 始终返回 `Format.RGBA`，因此读取灰度或索引 PNG 时已经完成规范化。
-* 在 26.3 中，`NativeImage.getPixels()` 返回 **ARGB** int（它从内部 ABGR 布局转换而来）。因此着色直接采用 `GrayscaleColorizer` 使用的约定。
-* `NativeImage.setPixel(x, y, argb)` 在 GPU 上传前将 ARGB 转换为内部 ABGR 字节顺序。
-* **没有 mipmap**，也没有图集拼接。GPU 纹理只有一个 mip 级别，动态纹理使用原版 NEAREST/REPEAT 采样器。请绘制 UI 尺度或像素风格的盔甲遮罩，而不要期望 mip 过滤后的细节。
-* 源 PNG 自身的格式不会在 GPU 上保留：26.3 的 `DynamicTexture` 始终创建 RGBA8 纹理，因此缓存会显式重新编码为 `NativeImage.Format.RGBA`。
+* The `DynamicTexture(Supplier<String>, NativeImage)` constructor allocates a
+  single-mip **`RGBA8_UNORM`** GPU texture and calls `upload()` **once** itself.
+  Do not call `upload()` again; doing so would upload a second time.
+* `NativeImage.read(InputStream)` always returns `Format.RGBA`, so reading a
+  grayscale or indexed PNG is already normalised.
+* `NativeImage.getPixels()` returns **ARGB** ints in 26.3 (it converts from the
+  internal ABGR layout). Tinting is therefore done directly in the convention
+  used by `GrayscaleColorizer`.
+* `NativeImage.setPixel(x, y, argb)` converts ARGB to the internal ABGR byte
+  order before the GPU upload.
+* There are **no mipmaps** and no atlas stitching. The GPU texture has one mip
+  level, and the dynamic texture uses the vanilla NEAREST/REPEAT sampler. Draw
+  UI-scale or pixel-art armor masks rather than expecting mip-filtered detail.
+* The source PNG's own format is not preserved on the GPU: 26.3's
+  `DynamicTexture` always creates an RGBA8 texture, so the cache re-encodes to
+  `NativeImage.Format.RGBA` explicitly.
 
-缓存在着色后关闭解码后的源图像。生成的 `DynamicTexture` 在其生命周期内保留自己的 CPU 侧 RGBA 图像。
+The cache closes the decoded source image after tinting. The resulting
+`DynamicTexture` keeps its own CPU-side RGBA image for the texture's lifetime.
 
-## 5. 缓存键与标识符
+## 5. Cache key and identifier
 
-`RuntimeTextureKey` 是一个普通 record：
+`RuntimeTextureKey` is a plain record:
 
 ```java
 record RuntimeTextureKey(String sourceId, int primaryColor, int outlineColor)
 ```
 
-* 颜色通过 `GrayscalePalette` 规范化，因此 `0xRRGGBB` 和 `0xFFRRGGBB` 是同一个键。部分透明的调色板条目会被拒绝。
-* `get(source, color)` 与 `get(source, color, color)` 是同一个键，因此单色调用和描边色相同的调用共享一张纹理。
-* 动态 id 路径为 `crythst` 命名空间下的 `dynamic/entity/<sha256(source + primary + outline)>`。它在不同 JVM 和不同缓存生命周期之间都是确定性的，因此 `clear()` 之后用相同请求会产生相同标识符。
-* 重复调用由 `ConcurrentHashMap` 加上创建锁保护。并发调用方无法为一个键注册两张纹理。
+* Colours are normalised through `GrayscalePalette`, so `0xRRGGBB` and
+  `0xFFRRGGBB` are the same key. Partially transparent palette entries are
+  rejected.
+* `get(source, color)` is the same key as
+  `get(source, color, color)`, so the one-colour and equal-outline calls share
+  one texture.
+* The dynamic id path is
+  `dynamic/entity/<sha256(source + primary + outline)>` in the `crythst`
+  namespace. It is deterministic across JVMs and across cache lifetimes, so a
+  `clear()` followed by the same request produces the same identifier.
+* Repeated calls are guarded by a `ConcurrentHashMap` plus a creation lock.
+  Concurrent callers cannot register two textures for one key.
 
-## 6. 线程与生命周期
+## 6. Threading and lifecycle
 
-`RuntimeTextureCache` 可以安全共享，但纹理创建与 GPU 交互时并非线程安全：
+`RuntimeTextureCache` is safe to share, but texture creation is not thread-safe
+with the GPU:
 
-* `get(...)`、`release(...)` 和 `releaseAll()` 必须在 Minecraft 客户端/渲染线程上调用。否则它们会抛出 `IllegalStateException`。
-* `getAsync(...)` 会检查 `Minecraft.isSameThread()`；在渲染线程上会立即完成，否则通过 `Minecraft.submit` 提交。
-* `clear()` 是异步安全的形式：它会在客户端线程上调度 `releaseAll()`。
+* `get(...)`, `release(...)`, and `releaseAll()` require the Minecraft
+  client/render thread. They throw `IllegalStateException` otherwise.
+* `getAsync(...)` checks `Minecraft.isSameThread()`; it completes immediately on
+  the render thread and otherwise submits through `Minecraft.submit`.
+* `clear()` is the asynchronous-safe form: it schedules `releaseAll()` on the
+  client thread.
 
-释放使用 `TextureManager.release(id)`，它会移除条目并调用 `AbstractTexture.close()`。缓存不会第二次调用 `DynamicTexture.close()`。
+Release uses `TextureManager.release(id)`, which removes the entry and calls
+`AbstractTexture.close()`. The cache does not call `DynamicTexture.close()` a
+second time.
 
-如果你的模组生成许多纹理，请注册关闭钩子：
+Register a shutdown hook if your mod generates many textures:
 
 ```java
 ClientLifecycleEvents.CLIENT_STOPPING.register(client ->
         EntityGrayscaleTextures.clear());
 ```
 
-## 7. 26.3 中的钻石盔甲集成
+## 7. Diamond armor integration in 26.3
 
-盔甲渲染基于渲染状态。`HumanoidArmorLayer` 提取 `HumanoidRenderState`，选择 `ArmorModelSet` 模型，并在 `submit` 中调用 `EquipmentLayerRenderer.renderLayers(...)`。没有可覆盖的 `bindTexture` 调用。
+Armor rendering is render-state based. `HumanoidArmorLayer` extracts a
+`HumanoidRenderState`, picks an `ArmorModelSet` model, and calls
+`EquipmentLayerRenderer.renderLayers(...)` from `submit`. There is no
+`bindTexture` call to override.
 
-`ArmorModelSet` 只选择头/胸/腿/脚模型几何体；它不包含纹理。因此钩住 `ArmorModelSet` 无法更改纹理。`HumanoidArmorLayer.renderArmorPiece` 是私有的，只在委托前选择 `EquipmentClientInfo.LayerType`。纹理查找本身发生在 `EquipmentLayerRenderer` 中，这是稳定的切入点。
+`ArmorModelSet` only selects the head/chest/legs/feet model geometry; it does
+not contain a texture. Hooking `ArmorModelSet` therefore cannot change the
+texture. `HumanoidArmorLayer.renderArmorPiece` is private and only chooses the
+`EquipmentClientInfo.LayerType` before delegating. The texture lookup itself
+happens in `EquipmentLayerRenderer`, which is the stable seam.
 
-有用的切入点是一对 `EquipmentLayerRenderer.renderLayers` 重载：
+The useful seam is the pair of `EquipmentLayerRenderer.renderLayers` overloads:
 
 ```java
 // 9 arguments: vanilla forwards to the 11-argument method with texture = null.
@@ -133,7 +178,8 @@ renderLayers(layerType, assetId, model, state, stack, poseStack,
         collector, light, texture, outlineColor, order);
 ```
 
-已经掌控提交路径的调用方可以直接传入生成的标识符：
+A caller that already owns the submit path can pass a generated identifier
+directly:
 
 ```java
 Identifier generated = EntityGrayscaleTextures.textureFor(
@@ -146,11 +192,15 @@ equipmentRenderer.renderLayers(
         light, generated, outlineColor, 1);
 ```
 
-当 `generated` 为 `null` 时，这正是原版的查找路径。本仓库中的可选 mixin 在转发调用上使用 `@Redirect` 来实现这一点，而无需修改模型或原版类。
+When `generated` is `null`, this is exactly vanilla's lookup path. The optional
+mixin in this repository uses an `@Redirect` on the forwarding call to do this
+without touching models or vanilla classes.
 
-### 7.1 可选演示 mixin
+### 7.1 Optional demo mixin
 
-该演示通过 JVM 属性选择启用；mixin 本身已在本仓库的 `fabric.mod.json` 中注册。如果你将该包复制到未列出它的模组中，请添加配置：
+The demo is opt-in through the JVM property; the mixin itself is registered in
+`fabric.mod.json` in this repository. If you copy the package into a mod that
+does not list it, add the config:
 
 ```json
 "mixins": [
@@ -159,27 +209,36 @@ equipmentRenderer.renderLayers(
 ]
 ```
 
-然后设置：
+Then set:
 
 ```text
 -Dcrythst.runtimeTextures.diamondArmor=true
 ```
 
-该配置使用 `"required": false` 和 `"defaultRequire": 0`，因此如果 26.3 目标发生变化，钩子会记录警告而不是崩溃。未设置该属性时，钻石盔甲会通过完全原版的路径渲染。
+The config uses `"required": false` and `"defaultRequire": 0`, so if the 26.3
+target changes the hook logs a warning instead of crashing. With the property
+unset, diamond armor is rendered by the exact vanilla path.
 
-此时 `RuntimeArmorTextures` 仅为 `minecraft:diamond` 人形盔甲层返回生成的纹理：
+`RuntimeArmorTextures` then returns generated textures only for
+`minecraft:diamond` humanoid armor layers:
 
 * `HUMANOID` / `HUMANOID_BABY` -> `humanoid_diamond.png`
 * `HUMANOID_LEGGINGS` -> `humanoid_leggings_diamond.png`
-* 其他所有情况 -> `null`，即原版
+* everything else -> `null`, i.e. vanilla
 
-每次查找时都会通过 `Boolean.getBoolean` 读取该属性，因此可以在首次使用前（或由启动器）更改，而无需修改代码。演示使用 `0xFF55DDDD` 作为主色、`0xFF0B6666` 作为描边色。
+The property is read with `Boolean.getBoolean` on each lookup, so it can be
+changed before first use (or by a launcher) without code changes. The demo uses
+`0xFF55DDDD` as the primary colour and `0xFF0B6666` as the outline.
 
-在生产环境中，请将 `RuntimeArmorTextures.textureFor` 替换为以 `EquipmentClientInfo.LayerType` 和 `ResourceKey<EquipmentAsset>` 为键的自有查找，或从自定义层直接调用 `EntityGrayscaleTextures.armor(mask, color)`。
+For production, replace `RuntimeArmorTextures.textureFor` with your own lookup
+keyed by `EquipmentClientInfo.LayerType` and
+`ResourceKey<EquipmentAsset>`, or call `EntityGrayscaleTextures.armor(mask,
+color)` directly from a custom layer.
 
-## 8. 实体渲染器与物品
+## 8. Entity renderers and items
 
-对于自定义实体渲染器，在提交路径中选择生成的渲染类型：
+For a custom entity renderer, choose the generated render type in the submit
+path:
 
 ```java
 @Override
@@ -190,13 +249,13 @@ public void submit(EntityRenderState state, PoseStack poseStack,
 }
 ```
 
-可用的辅助方法：
+Available helpers:
 
-| 辅助方法 | 原版渲染类型 |
+| Helper | Vanilla render type |
 | --- | --- |
 | `armor(...)` | `armorCutoutNoCull` |
 | `armorGlint(...)` | `armorCutoutNoCullGlint` |
-| `entityCutout(...)` | `entityCutout`（原版中不剔除） |
+| `entityCutout(...)` | `entityCutout` (no-cull in vanilla) |
 | `entityCutoutCull(...)` | `entityCutoutCull` |
 | `entitySolid(...)` | `entitySolid` |
 | `entityTranslucent(...)` | `entityTranslucent` |
@@ -204,51 +263,74 @@ public void submit(EntityRenderState state, PoseStack poseStack,
 | `itemCutout(...)` | `itemCutout` |
 | `itemTranslucent(...)` | `itemTranslucent` |
 
-原版会缓存这些渲染类型工厂的结果，因此重复调用开销很低。
+Vanilla memoises these render-type factories, so repeated calls are cheap.
 
-**物品与实体不同。** 普通物品模型通过物品图集（`minecraft:item/...`）解析 `layer0`；模型 JSON 无法指向独立的动态纹理。要为物品使用生成的纹理，必须采取以下方式之一：
+**Items are different from entities.** An ordinary item model resolves
+`layer0` through the item atlas (`minecraft:item/...`); model JSON cannot point
+at a standalone dynamic texture. To use a generated texture for an item you must
+either:
 
-1. 编写自定义特殊模型渲染器，使用 `RenderTypes.itemCutout(dynamicId)` / `itemTranslucent(dynamicId)` 提交几何体，或
-2. 构建自己的图集/精灵绑定。
+1. write a custom special-model renderer that submits geometry with
+   `RenderTypes.itemCutout(dynamicId)` / `itemTranslucent(dynamicId)`, or
+2. build your own atlas/sprite binding.
 
-`EntityGrayscaleTextures.itemCutout(...)` 为第一种方式提供渲染类型；它不会修改物品图集。
+`EntityGrayscaleTextures.itemCutout(...)` provides the render type for the first
+approach; it does not mutate the item atlas.
 
-## 9. 内存开销
+## 9. Memory cost
 
-对于 `W x H` 像素的纹理：
+For a texture of `W x H` pixels:
 
-* GPU：`W * H * 4` 字节（一个 RGBA8 mip 级别）。
-* CPU：`DynamicTexture` 保留 `W * H * 4` 字节，另外在 ARGB 着色期间临时占用 `W * H * 4` 字节。
-* 不分配图集页；每个唯一的 `(source, colours)` 都是独立的 GPU 纹理对象。
+* GPU: `W * H * 4` bytes (one RGBA8 mip level).
+* CPU: `W * H * 4` bytes retained by `DynamicTexture` plus `W * H * 4` bytes
+  transiently during ARGB tinting.
+* No atlas page is allocated; each unique `(source, colours)` is its own GPU
+  texture object.
 
-示例：
+Examples:
 
-| 尺寸 | 每张纹理的 GPU | 保留的 CPU |
+| Size | GPU per texture | Retained CPU |
 | --- | --- | --- |
 | 16x16 | 1 KiB | 1 KiB |
 | 64x32 | 8 KiB | 8 KiB |
 | 64x64 | 16 KiB | 16 KiB |
 | 128x128 | 64 KiB | 64 KiB |
 
-缓存不会自动淘汰。如果颜色是数据驱动的（玩家染料、队伍颜色等），请限制调色板数量，或在某种颜色不再使用时调用 `release(...)`/`clear()`。
+The cache does not evict automatically. If colors are data-driven (player dyes,
+team colors, etc.), bound the palette or call `release(...)`/`clear()` when a
+color is no longer used.
 
-## 10. 26.3 限制与注意事项
+## 10. 26.3 limitations and caveats
 
-* **仅限渲染线程。** GPU 上传和注册不能在 worker 线程上进行；请在那里使用 `getAsync`。
-* **没有 mipmap 或图集拼接。** 动态纹理是单级别的，不属于任何图集。动画纹理和 `.mcmeta` 数据不会应用。
-* **没有逐帧更新。** `get` 每个键只生成一次。对于动画输出，请保留 `DynamicTexture` 并自行调用 `setPixels` + `upload`；缓存 API 有意不暴露该能力。
-* **无持久化。** 生成的纹理仅存在于内存中，不会写入磁盘或发送到客户端。
-* **无自动资源重载。** 更改磁盘上的源 PNG 不会生效，直到资源管理器看到它（通常在资源包重载后），并且缓存条目被释放并重新生成。
-* **标识符确定性基于输入。** id 仅取决于源标识符字符串和规范化颜色，而不取决于文件内容。
-* **资源管理器读取可能访问磁盘。** 每个源的首次请求可能会在渲染线程上执行 I/O。如果卡顿敏感，请在需要该纹理的第一帧之前用 `getAsync` 预热。
-* **演示 mixin 默认禁用。** mixin 配置已注册，但除非设置 `-Dcrythst.runtimeTextures.diamondArmor=true`，否则 `RuntimeArmorTextures` 返回 `null`。未设置该属性时，原版钻石盔甲不受影响。
+* **Render thread only.** GPU upload and registration cannot happen on a worker
+  thread; use `getAsync` from there.
+* **No mipmaps or atlas stitching.** Dynamic textures are single-level and not
+  part of any atlas. Animated textures and `.mcmeta` data are not applied.
+* **No per-frame updates.** `get` generates once per key. For animated output,
+  keep the `DynamicTexture` around and call `setPixels` + `upload` yourself; the
+  cache API intentionally does not expose that.
+* **No persistence.** Generated textures exist only in memory and are not
+  written to disk or sent to clients.
+* **No automatic resource reload.** Changing the source PNG on disk has no
+  effect until the resource manager sees it (normally after a pack reload) and
+  the cache entry is released and regenerated.
+* **Identifier determinism is input-based.** The id depends only on the source
+  identifier string and normalised colours, not on file contents.
+* **Resource manager read may hit disk.** The first request for each source can
+  do I/O on the render thread. Prewarm with `getAsync` before the first frame
+  that needs the texture if a hitch matters.
+* **Demo mixin is disabled by default.** The mixin config is registered, but
+  `RuntimeArmorTextures` returns `null` unless
+  `-Dcrythst.runtimeTextures.diamondArmor=true` is set. Without that property,
+  vanilla diamond armor is untouched.
 
-## 11. 测试
+## 11. Tests
 
-纯测试在无需启动 Minecraft 的情况下覆盖键相等性、颜色规范化、标识符确定性和着色工具集成：
+Pure tests cover key equality, colour normalisation, identifier determinism and
+the colorizer integration without starting Minecraft:
 
 ```bash
 ./gradlew test --tests 'io.mikaple.crythst.client.textures.runtime.RuntimeTextureCacheTest'
 ```
 
-依赖 Minecraft 的上传路径由 `compileJava` 进行编译检查。
+The Minecraft-dependent upload path is compile-checked by `compileJava`.

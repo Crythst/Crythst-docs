@@ -1,39 +1,39 @@
-# 物品特殊模型渲染（star 特效）
+# Special Item Model Rendering (star Effect)
 
-本文说明 Crythst 内置的 star 特殊物品模型：如何注册、如何用数据驱动方式挂到物品上、贴图怎么画，以及它和底层渲染管线的关系。
+This article explains the built-in star special item model in Crythst: how to register it, how to attach it to an item in a data-driven way, how to draw the texture, and how it relates to the underlying rendering pipeline.
 
-这条链路让一个**普通物品模型**（任意 `ModelTemplate` 生成的模型）在正常渲染之上叠加自定义 `star` 特效。物品的几何、UV、显示变换、材质和深度仍由基础模型提供；星空叠加层只把贴图中的不透明纯黑区域变成带紫色侧壁的凹陷星空，其余像素完全不覆盖真实模型。
-
----
-
-## 1. 组成
-
-| 文件 | 作用 |
-| --- | --- |
-| `io.mikaple.crythst.client.render.star.StarItemModelRenderer` | `SpecialModelRenderer<Item>`；烘焙基础模型，提交“真实模型 + 星空遮罩”两遍 |
-| `io.mikaple.crythst.client.render.star.StarRenderTypes` | 按 `(图集, translucent)` 缓存 star 叠加层 `RenderType`，复制原版物品管线并替换着色器/深度状态；translucent 变体带 OIT 管线 |
-| `io.mikaple.crythst.client.render.star.StarRenderPlan` | 纯逻辑：两遍的渲染阶段、深度测试与顺序（可单测） |
-| `io.mikaple.crythst.client.render.star.StarMaskMath` | 纯逻辑：掩码阈值、屏幕/NDC/星空 UV、凹陷 UV 投影（可单测） |
-| `io.mikaple.crythst.client.render.item.CrythstItemSpecialRenderers` | 公开入口：id 常量与 `register()` |
-| `net.minecraft.client.renderer.rendertype.CrythstRenderTypes` | 同包桥接，调用包私有的 `RenderType.create` |
-| `assets/crythst/shaders/core/star.vsh` / `star.fsh` | 顶点/片元着色器 |
-
-命名约定：
-
-| 名称 | 值 |
-| --- | --- |
-| 特殊模型类型 id | `crythst:star` |
-| 着色器 id | `crythst:core/star` |
-| 管线 location（不透明叠加） | `crythst:star_item` |
-| 管线 location（半透明叠加） | `crythst:star_item_translucent` |
-| RenderType 名称 | `crythst_star`（不透明）、`crythst_star_translucent` |
+This chain lets a **regular item model** (any model produced by a `ModelTemplate`) overlay a custom `star` effect on top of normal rendering. The item's geometry, UVs, display transforms, materials, and depth are still provided by the base model; the star overlay only turns the opaque pure-black regions of the texture into a recessed starfield with purple side walls, while every other pixel leaves the real model completely uncovered.
 
 ---
 
-## 2. 注册
+## 1. Composition
 
-`CrythstItemSpecialRenderers.register()` 把 `StarItemModelRenderer.Unbaked.MAP_CODEC` 注册到
-`SpecialModelRenderers.ID_MAPPER`：
+| File | Purpose |
+| --- | --- |
+| `io.mikaple.crythst.client.render.star.StarItemModelRenderer` | `SpecialModelRenderer<Item>`; bakes the base model and submits two passes: "real model + star mask" |
+| `io.mikaple.crythst.client.render.star.StarRenderTypes` | Caches the star overlay `RenderType` by `(atlas, translucent)`, copies the vanilla item pipeline, and replaces the shader/depth state; the translucent variant carries the OIT pipeline |
+| `io.mikaple.crythst.client.render.star.StarRenderPlan` | Pure logic: the render stage, depth test, and order of the two passes (unit-testable) |
+| `io.mikaple.crythst.client.render.star.StarMaskMath` | Pure logic: mask threshold, screen/NDC/star UVs, recessed UV projection (unit-testable) |
+| `io.mikaple.crythst.client.render.item.CrythstItemSpecialRenderers` | Public entry point: id constants and `register()` |
+| `net.minecraft.client.renderer.rendertype.CrythstRenderTypes` | Same-package bridge that calls the package-private `RenderType.create` |
+| `assets/crythst/shaders/core/star.vsh` / `star.fsh` | Vertex/fragment shaders |
+
+Naming conventions:
+
+| Name | Value |
+| --- | --- |
+| Special model type id | `crythst:star` |
+| Shader id | `crythst:core/star` |
+| Pipeline location (opaque overlay) | `crythst:star_item` |
+| Pipeline location (translucent overlay) | `crythst:star_item_translucent` |
+| RenderType names | `crythst_star` (opaque), `crythst_star_translucent` |
+
+---
+
+## 2. Registration
+
+`CrythstItemSpecialRenderers.register()` registers `StarItemModelRenderer.Unbaked.MAP_CODEC` into
+`SpecialModelRenderers.ID_MAPPER`:
 
 ```java
 SpecialModelRenderers.ID_MAPPER.put(
@@ -41,9 +41,9 @@ SpecialModelRenderers.ID_MAPPER.put(
         StarItemModelRenderer.Unbaked.MAP_CODEC);
 ```
 
-`register()` 是幂等的（内部有 `registered` 标志），重复调用不会产生重复映射。
+`register()` is idempotent (it has an internal `registered` flag), so repeated calls do not produce duplicate mappings.
 
-**注册时机**：客户端初始化阶段，由客户端模组调用一次。例如：
+**When to register**: during client initialization, called once by the client mod. For example:
 
 ```java
 public final class ExampleClient implements ClientModInitializer {
@@ -54,18 +54,18 @@ public final class ExampleClient implements ClientModInitializer {
 }
 ```
 
-`CrythstItemSpecialRenderers` 是纯客户端类，不要在 dedicated server 上加载它。
-Crythst 自身不会自动注册（库模组不抢占物品模型 id），由使用方显式调用。
+`CrythstItemSpecialRenderers` is a pure client class; do not load it on a dedicated server.
+Crythst itself does not register automatically (the library mod does not claim item model ids); the consumer calls it explicitly.
 
 ---
 
-## 3. 数据驱动用法
+## 3. Data-Driven Usage
 
-### 3.1 数据生成（推荐）
+### 3.1 Data Generation (Recommended)
 
-在 `FabricModelProvider#generateItemModels` 里先创建普通模型，再用
+In `FabricModelProvider#generateItemModels`, first create a regular model, then use
 `ItemModelUtils.specialModel(baseModelId, new StarItemModelRenderer.Unbaked(modelId))`
-生成 `minecraft:special` 包装器：
+to generate the `minecraft:special` wrapper:
 
 ```java
 Identifier modelId = ModelTemplates.FLAT_ITEM.create(
@@ -78,17 +78,17 @@ itemModelGenerator.itemModelOutput.accept(
         ItemModelUtils.specialModel(modelId, new StarItemModelRenderer.Unbaked(modelId)));
 ```
 
-两个参数通常传同一个模型 id：
+The two arguments usually receive the same model id:
 
-* 第一个是 `base`：决定显示变换、粒子材质等 `ModelRenderProperties`，并登记依赖；
-* `Unbaked.model`：`StarItemModelRenderer` 在烘焙阶段实际读取并 `bakeTopGeometry` 的模型。
+* The first is `base`: it determines `ModelRenderProperties` such as display transforms and particle material, and registers a dependency;
+* `Unbaked.model`: the model that `StarItemModelRenderer` actually reads and calls `bakeTopGeometry` on during the baking stage.
 
-同一个模型同时作为 base 最省事。也可以让 base 指向一个带不同 `display` 的模型，而
-`Unbaked.model` 指向真正提供几何的模型。
+Using the same model as both base and source is the simplest option. You can also point base at a model with a different `display` while
+`Unbaked.model` points at the model that actually provides the geometry.
 
-### 3.2 手写 JSON
+### 3.2 Hand-Written JSON
 
-上面 datagen 产出的物品模型 JSON 等价于：
+The item model JSON produced by the datagen above is equivalent to:
 
 ```json
 {
@@ -103,11 +103,11 @@ itemModelGenerator.itemModelOutput.accept(
 }
 ```
 
-* `minecraft:special` 是原版特殊模型包装器，字段为 `base`、可选的 `transformation`、`model`；
-* `model.type = "crythst:star"` 对应注册的特殊模型 id；
-* `model.model` 是基础模型 id，字段名固定为 `"model"`（与 `Unbaked.MAP_CODEC` 一致）。
+* `minecraft:special` is the vanilla special model wrapper; its fields are `base`, an optional `transformation`, and `model`;
+* `model.type = "crythst:star"` corresponds to the registered special model id;
+* `model.model` is the base model id; the field name is fixed as `"model"` (consistent with `Unbaked.MAP_CODEC`).
 
-基础模型本身仍是普通物品模型，例如：
+The base model itself is still a regular item model, for example:
 
 ```json
 {
@@ -120,145 +120,145 @@ itemModelGenerator.itemModelOutput.accept(
 
 ---
 
-## 4. 渲染流程（真实模型 + 星空遮罩两遍）
+## 4. Rendering Flow (Two Passes: Real Model + Star Mask)
 
-star 模型不再是“把原模型的 RenderType 全部换掉、只画一遍”。`StarItemModelRenderer#submit`
-对**同一套几何、同一个 pose** 提交两次：
+The star model no longer "replaces all of the original model's RenderTypes and draws a single pass". `StarItemModelRenderer#submit`
+submits twice for **the same set of geometry and the same pose**:
 
-### 4.1 第一遍：真实模型
+### 4.1 First Pass: Real Model
 
-1. **模型烘焙**：`StarItemModelRenderer.Unbaked#bake(BakingContext)` 把 context 转成
-   `ItemModel.BakingContext`，取出 `ModelBaker`。
-2. **烘焙基础几何**：`resolvedModel.bakeTopGeometry(textureSlots, baker, BlockModelRotation.IDENTITY)`
-   得到 `QuadCollection`。这里得到的 quad 与普通物品渲染完全一致。
-3. **原样提交真实模型**：用 `ItemQuads.split(originalQuads)` 按 solid/translucent 分组，
-   每个 quad 保留原来的 `itemRenderType()`、`itemGlintRenderType()`、tint、
-   `shadeDirectionOverride`、`lightEmission`。`submitItem` 使用
-   `hasFoil ? FoilType.STANDARD : FoilType.NONE` 和传入的 `outlineColor`。
-   因此 cutout/translucent、附魔光效、轮廓、光照图、overlay、深度写入全部与普通物品一致。
+1. **Model baking**: `StarItemModelRenderer.Unbaked#bake(BakingContext)` converts the context into
+   `ItemModel.BakingContext` and retrieves the `ModelBaker`.
+2. **Bake the base geometry**: `resolvedModel.bakeTopGeometry(textureSlots, baker, BlockModelRotation.IDENTITY)`
+   yields a `QuadCollection`. The quads obtained here are exactly identical to normal item rendering.
+3. **Submit the real model as-is**: use `ItemQuads.split(originalQuads)` to group by solid/translucent,
+   keeping each quad's original `itemRenderType()`, `itemGlintRenderType()`, tint,
+   `shadeDirectionOverride`, and `lightEmission`. `submitItem` uses
+   `hasFoil ? FoilType.STANDARD : FoilType.NONE` and the passed-in `outlineColor`.
+   As a result, cutout/translucent, enchantment glint, outline, lightmap, overlay, and depth writes are all consistent with normal items.
 
-### 4.2 第二遍：星空遮罩叠加
+### 4.2 Second Pass: Star Mask Overlay
 
-4. **替换叠加层的 RenderType**：`withStarShader` 只重建
-   `BakedQuad.MaterialInfo.itemRenderType()`，按原 quad 是否透明选择：
-   * 原 quad 不混合 → `crythst_star`（不透明，进入 solid 阶段）；
-   * 原 quad 混合 → `crythst_star_translucent`（混合，进入 translucent 阶段）。
-5. **管线**：`StarRenderTypes.buildPipeline()` 复制 `RenderPipelines.ITEM_CUTOUT` /
-   `ITEM_TRANSLUCENT` 的绑定组、顶点格式、颜色目标格式/混合、剔除等，只把着色器换成
-   `crythst:core/star`，定义 `STAR_MASK_ONLY`，并把深度状态改为
-   `DepthStencilState(GREATER_THAN_OR_EQUAL, writeDepth = false)`。
-   translucent 变体额外带 `OitPipelineSet`，因此 `useImprovedTransparency`（OIT）开启时
-   不会因缺少 OIT 管线而崩溃。
-6. **提交叠加层**：第二次 `submitItem` 使用同样的几何与 pose，`FoilType.NONE`、
-   `outlineColor = 0`。片元着色器先丢弃 `alpha < 0.05` 的像素，然后丢弃所有**非**纯黑
-   效果掩码像素；只有“不透明近黑”像素会画成星空/紫色凹壁，并把 alpha 固定为 1。
+4. **Replace the overlay's RenderType**: `withStarShader` rebuilds only
+   `BakedQuad.MaterialInfo.itemRenderType()`, selecting based on whether the original quad is transparent:
+   * Original quad does not blend → `crythst_star` (opaque, goes into the solid stage);
+   * Original quad blends → `crythst_star_translucent` (blended, goes into the translucent stage).
+5. **Pipeline**: `StarRenderTypes.buildPipeline()` copies the binding groups, vertex format, color target format/blending, culling, and so on of `RenderPipelines.ITEM_CUTOUT` /
+   `ITEM_TRANSLUCENT`, changing only the shader to
+   `crythst:core/star`, defining `STAR_MASK_ONLY`, and changing the depth state to
+   `DepthStencilState(GREATER_THAN_OR_EQUAL, writeDepth = false)`.
+   The translucent variant additionally carries an `OitPipelineSet`, so when `useImprovedTransparency` (OIT) is enabled
+   it will not crash due to a missing OIT pipeline.
+6. **Submit the overlay**: the second `submitItem` uses the same geometry and pose, with `FoilType.NONE` and
+   `outlineColor = 0`. The fragment shader first discards pixels with `alpha < 0.05`, then discards all **non** pure-black
+   effect-mask pixels; only "opaque near-black" pixels are drawn as the starfield/purple recessed walls, with alpha forced to 1.
 
-### 4.3 深度与顺序
+### 4.3 Depth and Ordering
 
-* **没有硬件模板测试**：RenderPearl 的 `DepthStencilState` 不暴露 stencil 操作。
-  这里用**真实模型写出的深度缓冲**作为轮廓遮罩（silhouette mask），叠加层使用完全相同的
-  几何，所以它的深度值与真实模型逐像素一致。
-* **不写深度**：叠加层只做 `GREATER_THAN_OR_EQUAL` 深度测试（反向 Z），
-  `writeDepth = false`。因此：
-  * 星星不能穿过真实模型：真实模型后方/背面的叠加几何会被深度测试拒绝；
-  * 星星不能穿过更近的世界/UI 几何：更近的深度更大，测试失败；
-  * 不会有 z-fighting：叠加层不写深度，也不与真实模型争夺深度值；只有“效果掩码”像素被
-    改写颜色，因此没有描边/halo。
-* **阶段一致**：solid quad 的真实模型和叠加层都在 solid 阶段；translucent quad 都在
-  translucent 阶段。`ItemFeatureRenderer` 会按 RenderType 合并连续几何，但真实模型的
-  RenderType 总是先于叠加层出现，所以所有真实 solid 几何先画完，再画叠加层。
-  translucent 阶段按距离排序，相同 pose 的两次提交按提交顺序稳定排列（真实模型在前）。
-* **多表面**：立方体等模型有多个面时，背面叠加层的深度比正面更远，会被深度测试拒绝；
-  星星只出现在当前可见表面上，不会“透”到背面。
-* **上下文**：GUI、第一人称手、掉落物、物品展示框和方块特殊渲染都走
-  `ItemStackRenderState#submit`，因此自动获得同样的两遍行为。GUI 物品图集和
-  picture-in-picture 都带独立深度附件；`ItemModelBlockRenderer` 也复用物品路径。
-* **附魔光效**：真实模型那一遍负责 glint（使用原 `itemGlintRenderType`）；叠加层用
-  `FoilType.NONE`，不会重复叠加或把 glint 画到非掩码区域。
+* **No hardware stencil test**: RenderPearl's `DepthStencilState` does not expose stencil operations.
+  Here the **depth buffer written by the real model** serves as the silhouette mask. The overlay uses exactly the same
+  geometry, so its depth values match the real model pixel for pixel.
+* **No depth writes**: the overlay only performs a `GREATER_THAN_OR_EQUAL` depth test (reverse Z),
+  with `writeDepth = false`. Therefore:
+  * Stars cannot pass through the real model: overlay geometry behind/on the back of the real model is rejected by the depth test;
+  * Stars cannot pass through closer world/UI geometry: closer depth is greater, so the test fails;
+  * There is no z-fighting: the overlay does not write depth and does not compete with the real model for depth values; only "effect mask" pixels have their
+    color rewritten, so there is no outline/halo.
+* **Stage consistency**: the real model and overlay of solid quads are both in the solid stage; translucent quads are both in the
+  translucent stage. `ItemFeatureRenderer` merges consecutive geometry by RenderType, but the real model's
+  RenderType always appears before the overlay, so all real solid geometry is drawn first, then the overlay.
+  The translucent stage is sorted by distance, and two submissions with the same pose are stably ordered by submission order (real model first).
+* **Multiple surfaces**: for models with multiple faces, such as cubes, the overlay on the back face has greater depth than the front face and is rejected by the depth test;
+  stars only appear on the currently visible surface and do not "bleed through" to the back.
+* **Contexts**: GUI, first-person hand, dropped items, item frames, and block special rendering all go through
+  `ItemStackRenderState#submit`, so they automatically get the same two-pass behavior. The GUI item atlas and
+  picture-in-picture both have independent depth attachments; `ItemModelBlockRenderer` also reuses the item path.
+* **Enchantment glint**: the real-model pass handles glint (using the original `itemGlintRenderType`); the overlay uses
+  `FoilType.NONE`, so it neither stacks a second glint nor draws glint into non-mask regions.
 
-`CrythstRenderTypes` 放在 `net.minecraft.client.renderer.rendertype` 包里，是为了和
-`RenderType` 同包、直接调用包私有的 `RenderType.create(String, RenderSetup)`，避免 Mixin
-accessor 或反射。Fabric API 的 transitive access widener 也把该方法放宽为 public，但保留这个
-桥接类可以让实现不依赖那条 widening。
+`CrythstRenderTypes` is placed in the `net.minecraft.client.renderer.rendertype` package so that it is in the same package as
+`RenderType` and can call the package-private `RenderType.create(String, RenderSetup)` directly, avoiding a Mixin
+accessor or reflection. Fabric API's transitive access widener also widens that method to public, but keeping this
+bridge class lets the implementation avoid depending on that widening.
 
 
 ---
 
-## 5. 贴图约定
+## 5. Texture Conventions
 
-贴图同时服务两遍渲染：真实模型那一遍按原样采样贴图；星空叠加层只认“效果掩码”。
+The texture serves both rendering passes: the real-model pass samples the texture as-is; the star overlay only recognizes the "effect mask".
 
-| 贴图像素 | 真实模型 | 星空叠加层 |
+| Texture pixel | Real model | Star overlay |
 | --- | --- | --- |
-| **透明轮廓**（alpha < 0.05） | 被 cutout/alpha 丢弃 | 丢弃，不写任何像素 |
-| **全透明但被轮廓包围的区域** | 透明 | 丢弃；透明黑 `(0,0,0,0)` 绝不算掩码 |
-| **纯黑掩码**（RGB ≈ 0，alpha > 0.5） | 正常画成黑色 | 凹陷星空：程序化星场 + 紫色侧壁，自发光（跳过光照图），alpha = 1 |
-| **半透明近黑边缘**（双线性/mipmap 过渡） | 正常混合 | 按掩码容差 `MASK_TOLERANCE = 0.1` 吸收；alpha 需 > 0.5 |
-| **其余颜色** | 正常采样原贴图，受顶点色、光照图、雾、附魔光效影响 | 丢弃（`STAR_MASK_ONLY`），完全不覆盖真实模型 |
+| **Transparent silhouette** (alpha < 0.05) | Discarded by cutout/alpha | Discarded; no pixels written |
+| **Fully transparent region enclosed by the silhouette** | Transparent | Discarded; transparent black `(0,0,0,0)` never counts as a mask |
+| **Pure-black mask** (RGB ≈ 0, alpha > 0.5) | Drawn normally as black | Recessed starfield: procedural star field + purple side walls, emissive (skips the lightmap), alpha = 1 |
+| **Semi-transparent near-black edges** (bilinear/mipmap transition) | Blended normally | Absorbed within the mask tolerance `MASK_TOLERANCE = 0.1`; alpha must be > 0.5 |
+| **All other colors** | Sample the original texture normally, affected by vertex color, lightmap, fog, and enchantment glint | Discarded (`STAR_MASK_ONLY`), leaving the real model completely uncovered |
 
-轮廓遮罩不在贴图里，也不额外生成一张 mask texture：**真实模型写出的深度缓冲就是轮廓遮罩**，
-叠加层用同一几何做 `GREATER_THAN_OR_EQUAL` 深度测试。贴图只负责判断“哪些可见像素是星空窗口”。
+The silhouette mask is not in the texture, nor is a separate mask texture generated: **the depth buffer written by the real model is the silhouette mask**,
+and the overlay uses the same geometry to perform a `GREATER_THAN_OR_EQUAL` depth test. The texture is only responsible for determining "which visible pixels are starfield windows".
 
-要点：
+Key points:
 
-* **透明轮廓**：物品外轮廓之外要留 1px 以上的全透明边，且边缘像素不要用半透明黑去"描边"，
-  否则会被当成近黑掩码。轮廓双线性混合出的 `alpha 0.05~0.1` 像素仍会保留渲染，不要为了
-  "干净"把阈值调回 0.1。
-* **纯黑掩码**：想要星空/凹陷的区域画成 `#000000` 不透明；不要用 `#00000000`（透明黑）当掩码，
-  它会被 `alpha < 0.05` 提前丢弃，也不会通过 alpha > 0.5 的掩码判定。
-* **掩码四周留余量**：凹陷壁面的射线行军会在贴图内寻找掩码出口，掩码区域四周需要留出非掩码
-  像素，避免采样到图集里相邻的贴图。
-* 同一张贴图也能用于方块物品（`CUBE_ALL` 等）；透视关系按真实几何计算，不依赖固定的 UV 布局。
-* 纯黑掩码区域在真实模型那一遍仍然是黑色；如果叠加层因自定义深度状态未通过测试，用户看到的是
-  黑色窗口而不是花屏/穿透，属于安全降级。
-
----
-
-## 6. 注意事项与局限
-
-* 基础模型必须能烘焙出至少一个 quad，否则物品不可见；`StarItemModelRenderer` 会在日志里
-  输出 `baked zero quads` 警告。
-* 特殊模型不会拿到 `ItemDisplayContext`；需要按上下文切换模型时，用原版
-  `ItemModelUtils.select(new DisplayContext(), ...)` 在外层选择（每个分支各自挂 star 特殊模型）。
-* 自定义 `RenderType` 会参与模型烘焙 worker 线程；`StarRenderTypes` 用 `ConcurrentHashMap`
-  缓存 `(atlas, translucent)`，用双重检查锁初始化 opaque/translucent 管线与 OIT 管线集。
-* 着色器依赖 `GameTime`（闪烁动画）、`ScreenSize`（星场纵横比与射线构造）、`ProjMat`
-  （逆投影）等原版 uniform；不要在自定义管线里移除这些 uniform 或改顶点格式。
-* **无硬件 stencil**：RenderPearl 不暴露 stencil，轮廓遮罩由真实模型的深度缓冲承担。标准
-  物品 RenderType（`ITEM_CUTOUT` / `ITEM_TRANSLUCENT`）都写深度，因此两遍方案成立。如果
-  使用的自定义特殊模型把 `itemRenderType` 换成了**不写深度**的 RenderType，叠加层就失去
-  可靠的轮廓遮罩：它只能按世界深度测试，可能被错误遮挡或在半透明物体后显示。不要在这种
-  模型上使用 star；标准 star 路径不修改真实模型的深度状态。
-* **OIT**：translucent 叠加层带 `OitPipelineSet`。自定义 star 着色器如果删掉
-  `OIT_ALPHA_ONLY` / `OIT_ACCUMULATE` 分支，`useImprovedTransparency` 开启时会崩溃。
-* **叠加层不写深度**，所以不会产生 z-fighting/halo，也不会遮挡后续几何。代价是：同一像素如果
-  有多个共面星形窗口（例如自定义模型故意重叠），它们会按提交顺序覆盖，最终显示最后一个；
-  标准立方体/平面模型没有这种共面重叠。
-* **凹陷是着色效果，不是真实几何深度**：紫色侧壁和“凹底”由片元着色器做射线-平面求交得到，
-  叠加层的深度始终等于真实模型表面。因此凹壁不会真正遮挡其他几何，也不会在深度缓冲里留下
-  凹腔；它的透视关系只在星空窗口内部成立。这与“星星不能穿透模型/世界”是两件事：后者由
-  叠加层对真实模型深度做测试保证。
-* **glint 在真实模型那一遍**：星空窗口像素会被叠加层覆盖，因此星星本身不带附魔闪烁；星星之外
-  的模型像素保留原版 glint。这是有意取舍，避免两层 glint 叠加。
-* 本实现针对 26.3 的 `SubmitNodeCollector#submitItem` 与 OIT 管线；升级 Minecraft 时需要重新
-  检查 `ItemQuads.split`、`RenderType#hasBlending` 和 `OitPipelineSet` 的语义。
+* **Transparent silhouette**: leave at least 1px of fully transparent border outside the item silhouette, and do not "outline" edge pixels with semi-transparent black,
+  otherwise they will be treated as near-black mask. Pixels with `alpha 0.05~0.1` produced by bilinear blending at the silhouette will still be rendered; do not
+  set the threshold back to 0.1 for the sake of "cleanliness".
+* **Pure-black mask**: draw the regions where you want starfield/recess as opaque `#000000`; do not use `#00000000` (transparent black) as the mask,
+  since it will be discarded early by `alpha < 0.05` and will also fail the alpha > 0.5 mask check.
+* **Leave margin around the mask**: the ray marching for the recessed walls looks for a mask exit within the texture, so the mask region needs non-mask
+  pixels around it to avoid sampling neighboring textures in the atlas.
+* The same texture can also be used for block items (`CUBE_ALL`, etc.); the perspective relationship is computed from the real geometry and does not depend on a fixed UV layout.
+* The pure-black mask region is still black during the real-model pass; if the overlay fails the test due to a custom depth state, the user sees a
+  black window rather than visual corruption/see-through, which is a safe degradation.
 
 ---
 
-## 7. 与 EnderTech 的差异
+## 6. Notes and Limitations
 
-命名与注册入口与 EnderTech 对齐，但**渲染管线已重写**：
+* The base model must bake at least one quad, otherwise the item is invisible; `StarItemModelRenderer` logs a
+  `baked zero quads` warning.
+* Special models do not receive `ItemDisplayContext`; when you need to switch models by context, use vanilla
+  `ItemModelUtils.select(new DisplayContext(), ...)` to select on the outer layer (each branch attaches its own star special model).
+* Custom `RenderType`s participate in the model baking worker threads; `StarRenderTypes` uses `ConcurrentHashMap`
+  to cache `(atlas, translucent)` and uses double-checked locking to initialize the opaque/translucent pipelines and OIT pipeline set.
+* The shaders depend on vanilla uniforms such as `GameTime` (twinkle animation), `ScreenSize` (starfield aspect ratio and ray construction), and `ProjMat`
+  (inverse projection); do not remove these uniforms or change the vertex format in a custom pipeline.
+* **No hardware stencil**: RenderPearl does not expose stencil, so the silhouette mask is provided by the real model's depth buffer. The standard
+  item RenderTypes (`ITEM_CUTOUT` / `ITEM_TRANSLUCENT`) both write depth, so the two-pass approach works. If
+  a custom special model replaces `itemRenderType` with a RenderType that does **not write depth**, the overlay loses a
+  reliable silhouette mask: it can only test against world depth and may be incorrectly occluded or appear behind translucent objects. Do not
+  use star on such models; the standard star path does not modify the real model's depth state.
+* **OIT**: the translucent overlay carries an `OitPipelineSet`. If a custom star shader removes the
+  `OIT_ALPHA_ONLY` / `OIT_ACCUMULATE` branches, it will crash when `useImprovedTransparency` is enabled.
+* **The overlay does not write depth**, so it produces no z-fighting/halo and does not occlude subsequent geometry. The cost is that: if the same pixel has
+  multiple coplanar star windows (for example, a custom model that deliberately overlaps them), they overwrite each other in submission order and the last one is shown;
+  standard cube/plane models have no such coplanar overlap.
+* **The recess is a shading effect, not real geometric depth**: the purple side walls and "recessed bottom" come from ray-plane intersection in the fragment shader,
+  and the overlay's depth always equals the real model surface. Therefore the recessed walls do not actually occlude other geometry, nor do they leave a
+  cavity in the depth buffer; their perspective relationship only holds inside the starfield window. This is separate from "stars cannot penetrate the model/world": the latter is guaranteed by
+  the overlay testing against the real model's depth.
+* **Glint is in the real-model pass**: starfield window pixels are covered by the overlay, so the stars themselves have no enchantment shimmer; model pixels outside the stars
+  retain the vanilla glint. This is an intentional trade-off to avoid stacking two glint layers.
+* This implementation targets 26.3's `SubmitNodeCollector#submitItem` and the OIT pipeline; when upgrading Minecraft you need to re-check
+  the semantics of `ItemQuads.split`, `RenderType#hasBlending`, and `OitPipelineSet`.
+
+---
+
+## 7. Differences from EnderTech
+
+Naming and registration entry points are aligned with EnderTech, but **the rendering pipeline has been rewritten**:
 
 | EnderTech | Crythst |
 | --- | --- |
-| `io.mikaple.endertech.client.models.*` | `io.mikaple.crythst.client.render.star.*`（注册入口在 `client.render.item.*`） |
+| `io.mikaple.endertech.client.models.*` | `io.mikaple.crythst.client.render.star.*` (registration entry point in `client.render.item.*`) |
 | `EnderTechRenderTypes.create` | `CrythstRenderTypes.create` |
 | `Endertech.id("core/star")` | `CrythstItemSpecialRenderers.STAR_SHADER` |
 | `Endertech.id("star_item")` | `CrythstItemSpecialRenderers.STAR_PIPELINE` |
 | `ender_tech_star` | `crythst_star` / `crythst_star_translucent` |
 | `ender_tech:star` | `crythst:star` |
 | `assets/ender_tech/shaders/core/star.*` | `assets/crythst/shaders/core/star.*` |
-| 在 `EndertechClient` 里直接 `ID_MAPPER.put` | `CrythstItemSpecialRenderers.register()`（幂等） |
+| Call `ID_MAPPER.put` directly in `EndertechClient` | `CrythstItemSpecialRenderers.register()` (idempotent) |
 
-EnderTech 的单遍 star 着色器同时负责真实模型和特效，并使用可混合的颜色目标写深度；
-Crythst 改成“真实模型一遍 + 不写深度的 mask 叠加层”，因此 GLSL 与 RenderType 都不再逐字节一致。
+EnderTech's single-pass star shader handles both the real model and the effect, and writes depth using a blendable color target;
+Crythst changes to "one real-model pass + a mask overlay that does not write depth", so the GLSL and RenderTypes are no longer byte-for-byte identical.

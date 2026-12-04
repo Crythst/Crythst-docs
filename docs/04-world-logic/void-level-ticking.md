@@ -1,170 +1,209 @@
-# 虚空世界 tick 与实体策略
+# Void-level ticking and entity policy
 
-本文档记录了 P0 世界逻辑工作之后，辅助 `EmptyPhysicsLevel` 的端到端 tick 路径。
+This document records the end-to-end tick path of the auxiliary
+`EmptyPhysicsLevel` after the P0 world-logic work.
 
-## 导致复制逻辑失效的根本原因
+## Root causes that made copied logic inert
 
-1. **只复制了碰撞方块。** `VoxelVolume#isSolid` 是碰撞查询，而不是“是否为方块”
-   查询。红石线、火把、拉杆、按钮、绊线以及流体没有碰撞形状，因此旧的复制循环
-   会跳过它们。`EmptyPhysicsLevel` 现在会复制每个非空气方块状态（仅对没有状态
-   的实心单元回退到石头）。
-2. **副本从未被唤醒。** 标志 `2`（`UPDATE_CLIENTS`）会有意跳过邻居更新。在区域
-   不完整时这是正确的，但副本被永久留在了惰性状态。当所有方块都存在后，世界现在
-   会调用 `BlockState#onPlace`、`Level#updateNeighborsAt`，并为每个复制的位置
-   调度流体 tick。因此，中继器、侦测器、火把、红石和水/岩浆会以与实际放置相同的
-   待处理工作开始。
-3. **活动区块未被提升为方块 tick 状态。** 只添加 `PLAYER_SIMULATION` ticket 会
-   更新 `shouldTickBlocksAt` 使用的模拟追踪器，但不会加载/提升区块 holder。世界
-   现在会在 `ChunkLevel.byStatus(FullChunkStatus.BLOCK_TICKING)` 同时添加
-   `PLAYER_SIMULATION` 和 `PLAYER_LOADING` ticket，运行原版区块生命周期
-   （`ServerChunkCache#tick(..., false)`），解包/注册 tick 容器并注册方块实体
-   ticker。实体 section 管理器通过 `ServerLevelEntityManagerAccessor` 为活动区块
-   进行预热（仅加载，不 tick 实体），因为 `LevelChunk.isTicking` 也需要已加载的
-   实体 section。没有这一点，计划 tick 就没有容器，方块实体也永远不会进入
-   `tickBlockEntities`。
-4. **持久化丢弃了非实心状态。** `SavedStructureVolume` 以前只为实心单元存储状态，
-   因此恢复后的红石/流体结构会变回石头/空气。现在会捕获并恢复非实心状态。
-5. **`LevelTicks#tick` 将到期 tick 留在了队列中。** 即使设置了
-   `inBlockTickingRange=true`、`BLOCK_TICKING` 状态并注册了容器，辅助世界的
-   `LevelTicks` 过程也没有排空计划工作。`EmptyPhysicsLevel` 现在直接排空每个
-   活动区块的 `LevelChunkTicks` 容器，并受每 tick 预算限制。来自**所有**活动
-   区块的到期 tick 会先被收集，然后按原版 tick 内顺序（先优先级，后 sub-tick）
-   运行，而不是按 HashMap/区块顺序。因此，由当前正在运行的 tick 新调度的 tick
-   会留到下一个游戏 tick，完全与原版的 `collect -> run -> cleanup` 一样。tick
-   容器在 `wakeCopiedRegion` **之前**注册，因为 `LevelTicks#schedule` 会丢弃对
-   容器尚未注册的区块的请求。当区域被移除时，容器会被注销，因此过期的 tick
-   不会累积。
-6. **方块实体注册仅以区块位置为键。** 一个卸载后又在相同键下被替换的区块会
-   保留其“已初始化”标记，因此新 `LevelChunk` 的 tick 容器从未被注册。现在注册
-   会比较实时的区块对象，并重新解包/重新注册替换后的区块。
-7. **原版 `tickBlockEntities` 有两个额外的门槛。** 当区块不是 `BLOCK_TICKING`
-   或其实体 section 未加载时，已注册的 ticker 会被跳过；而当两者都为真时，未
-   注册的 ticker 仍会被跳过。在辅助世界中，实体 section 是手动提升的，恢复或
-   新创建的方块实体可能会错过一次 tick（尤其是由方块事件创建的移动活塞，或从
-   NBT 恢复的熔炉/漏斗）。虚空 tick 现在会对活动区块运行一个有界回退，**仅**对
-   原版会跳过的条目直接调用状态 ticker，因此不会有任何东西被重复 tick。参见下文
-   的 `blockEntityFallbackTicks` 以及 `loadedChunks`/`beTickers` 诊断。
-8. **Refresh 丢弃了已捕获的 tick。** `LevelPhysics#refreshStructure` 在
-   `EmptyPhysicsLevel#addStructure` 之前移除旧区域，因此后者“从现有区域捕获”的
-   路径从未运行。现在 refresh 路径会在移除区域*之前*捕获计划 tick，并将它们传递
-   给副本。区域移除还会清除该区域的待处理 tick，因此非活动区块不再保存过期的
-   中继器/侦测器工作，从而避免在区块被复用时意外触发。
-9. **Sub-tick 顺序被跨世界重放。** 实时 `ScheduledTick` 的 sub-tick 顺序仅在单个
-   `Level` 实例内有意义。辅助世界计数器在重载时会从零重新开始，因此重放保存的
-   较高顺序会让恢复后的中继器在同一游戏 tick 中*晚于*之后调度的工作运行。现在
-   捕获会记录一个确定的优先级/顺序序列，恢复时分配新的单调顺序，模仿原版
-   `SavedTick#unpack`（它也会给恢复的 tick 分配新顺序）。解包后的待处理 tick 会
-   被纳入捕获，并在丢弃时清除。
-10. **应用捕获的 tick 会删除新工作。** 以前恢复会在重新插入快照之前清除区域内的
-    每个 tick，从而丢弃在复制区域时种下的流体/onPlace tick。现在恢复仅替换快照
-    中存在的精确位置/类型；无关的新 tick 会保留。整个虚空 tick 也被限制为每个
-    游戏时间只运行一次，因此手动 `/crythst step` 加上正常的 tick 结束回调不会
-    重复 tick 计划/随机/方块实体工作。
-11. **分裂丢弃了逻辑单元及其 tick。** 分裂归属仅覆盖碰撞体素。中继器、侦测器、
-    火把、红石线和流体没有碰撞单元，因此在分裂期间它们的待处理 tick 会被丢弃
-    （并且新组件会复制石头而不是真实状态）。分裂体积现在通过
-    `StatefulVoxelVolume` 携带所有归属状态，将每个非实心状态/tick 分配给最近的
-    组件，并为恢复保留原始的延迟、优先级和顺序标签。
+1. **Only colliding blocks were copied.** `VoxelVolume#isSolid` is a collision
+   query, not an "is a block" query. Redstone wire, torches, levers, buttons,
+   tripwire and fluids have no collision shape, so the old copy loop skipped
+   them. `EmptyPhysicsLevel` now copies every non-air block state (falling back
+   to stone only for a solid cell with no state).
+2. **The copy was never woken up.** Flag `2` (`UPDATE_CLIENTS`) deliberately
+   skips neighbour updates. That is correct while the region is incomplete, but
+   the copy was left permanently inert. After all blocks exist the level now
+   calls `BlockState#onPlace`, `Level#updateNeighborsAt` and schedules fluid
+   ticks for every copied position. Repeaters, observers, torches, redstone and
+   water/lava therefore start with the same pending work a live placement would
+   create.
+3. **Active chunks were not promoted to block ticking.** Adding only a
+   `PLAYER_SIMULATION` ticket updates the simulation tracker used by
+   `shouldTickBlocksAt`, but it does not load/promote the chunk holder. The
+   level now adds both `PLAYER_SIMULATION` and `PLAYER_LOADING` tickets at
+   `ChunkLevel.byStatus(FullChunkStatus.BLOCK_TICKING)`, runs the vanilla chunk
+   lifecycle (`ServerChunkCache#tick(..., false)`), unpacks/registers tick
+   containers and registers block-entity tickers. The entity section manager is
+   primed for active chunks through `ServerLevelEntityManagerAccessor` (load
+   only, no entity ticking) because `LevelChunk.isTicking` also requires loaded
+   entity sections. Without this, scheduled ticks had no container and block
+   entities never entered `tickBlockEntities`.
+4. **Persistence dropped non-solid states.** `SavedStructureVolume` previously
+   stored states only for solid cells, so a restored redstone/fluid structure
+   came back as stone/air. Non-solid states are now captured and restored.
+5. **`LevelTicks#tick` left due ticks queued.** Even with
+   `inBlockTickingRange=true`, `BLOCK_TICKING` status and registered
+   containers, the auxiliary level's `LevelTicks` pass did not drain scheduled
+   work. `EmptyPhysicsLevel` now drains each active chunk's
+   `LevelChunkTicks` container directly, capped by the per-tick budget. The
+   due ticks from **all** active chunks are collected first and then run in
+   vanilla intra-tick order (priority, then sub-tick), not in HashMap/chunk
+   order. Ticks scheduled by a tick that is currently running are therefore
+   left for the next game tick, exactly like vanilla's
+   `collect -> run -> cleanup`. Tick containers are registered **before**
+   `wakeCopiedRegion`, because `LevelTicks#schedule` drops requests for a chunk
+   whose container is not registered yet. Containers are unregistered when a
+   region is removed so stale ticks cannot accumulate.
+6. **Block-entity registration was keyed by chunk position only.** A chunk that
+   unloaded and was replaced under the same key kept its "initialized" marker,
+   so the new `LevelChunk`'s tick container was never registered. Registration
+   now compares the live chunk object and re-unpacks/re-registers a replacement.
+7. **Vanilla `tickBlockEntities` has two extra gates.** A registered ticker is
+   skipped when the chunk is not `BLOCK_TICKING` or its entity section is not
+   loaded, and an unregistered ticker is skipped even when both are true. In
+   the auxiliary level the entity sections are promoted manually and a restored
+   or freshly created block entity can miss a tick (notably a moving piston
+   created by a block event, or a furnace/hopper restored from NBT). The void
+   tick now runs a bounded fallback over active chunks that invokes the state
+   ticker directly **only** for entries vanilla would skip, so nothing is
+   double-ticked. See `blockEntityFallbackTicks` and the
+   `loadedChunks`/`beTickers` diagnostics below.
+8. **Refresh dropped already-captured ticks.** `LevelPhysics#refreshStructure`
+   removes the old region before `EmptyPhysicsLevel#addStructure`, so the
+   latter's "capture from the existing region" path never ran. The refresh path
+   now captures scheduled ticks *before* removing the region and passes them to
+   the copy. Region removal also clears that region's pending ticks, so an
+   inactive chunk no longer saves overdue repeater/observer work that fires
+   unexpectedly when the chunk is reused.
+9. **Sub-tick order was replayed across worlds.** A live `ScheduledTick`'s
+   sub-tick order is only meaningful inside one `Level` instance. The
+   auxiliary level counter restarts at zero on reload, so replaying a saved
+   high order made a restored repeater run *after* work scheduled later in the
+   same game tick. Capture now records a deterministic priority/order sequence
+   and restore assigns fresh monotonic orders, mirroring vanilla
+   `SavedTick#unpack` (which gives restored ticks a fresh order too). Unpacked
+   pending ticks are included in the capture and cleared on discard.
+10. **Applying captured ticks deleted fresh work.** Restore used to clear every
+    tick in the region before reinserting the snapshot, dropping fluid/onPlace
+    ticks seeded while the region was copied. Restore now replaces only the
+    exact position/type present in the snapshot; unrelated fresh ticks stay.
+    A whole void tick is also limited to one pass per game time, so a manual
+    `/crythst step` plus the normal end-of-tick callback cannot double-tick
+    scheduled/random/BE work.
+11. **Split dropped logic cells and their ticks.** Split ownership only covered
+    colliding voxels. Repeaters, observers, torches, wire and fluid have no
+    colliding cell, so their pending ticks were discarded during a split (and
+    the new component copied stone instead of the real state). Split volumes
+    now carry all owned states through a `StatefulVoxelVolume`, assign every
+    non-solid state/tick to the nearest component, and preserve the original
+    delay, priority and order tags for restore.
 
-## Tick 阶段
+## Tick phases
 
-`EmptyPhysicsLevel#tick` 按顺序运行：
+`EmptyPhysicsLevel#tick` runs, in order:
 
-1. 活动区块的区块生命周期/提升；
-2. 实体弹出（在任何实体逻辑之前）；
-3. 计划方块 tick：从每个活动区块收集到期 tick，先按 `TickPriority` 再按
-   `subTickOrder` 排序，然后才运行（预算 4096）。在此阶段新调度的 tick 等待下
-   一个游戏 tick；
-4. 计划流体 tick：相同的收集/排序/运行批次（预算 4096）；
-5. 每个活动 section 的随机方块/流体 tick（配置的速度）；整个方块逻辑过程每个
-   游戏时间最多运行一次；
-6. 排队的方块事件（预算 4096，队列上限 8192）；
-7. 原版 `tickBlockEntities()`，然后对因区块/实体 section 不可 tick 或 ticker
-   未注册而被原版跳过的条目进行直接 ticker 回退；
-8. 对由发射器/事件生成的实体进行第二次实体弹出；
-9. 附加宿主镜像更新；
-10. 方块实体 NBT 镜像和已变更状态镜像。
+1. chunk lifecycle/promotion for active regions;
+2. entity ejection (before any entity logic);
+3. scheduled block ticks: due ticks are collected from every active chunk,
+   sorted by `TickPriority` then `subTickOrder`, and only then run (budget
+   4096). Ticks newly scheduled during this phase wait for the next game tick;
+4. scheduled fluid ticks: same collect/sort/run batch (budget 4096);
+5. random block/fluid ticks per active section (configured speed); the whole
+   block-logic pass runs at most once per game time;
+6. queued block events (budget 4096, queue cap 8192);
+7. vanilla `tickBlockEntities()`, then a direct-ticker fallback for entries
+   vanilla skipped because the chunk/entity section was not tickable or the
+   ticker was not registered;
+8. a second entity ejection for entities spawned by dispensers/events;
+9. attached host mirror updates;
+10. block-entity NBT mirroring and changed-state mirroring.
 
-全局世界边界、天气、世界时钟/时间、袭击、自然生成和实体 AI 不会被 tick。区块
-生命周期工作仅限于 ticket/future；使用 `ServerChunkCache#tick(..., false)`，因此
-`tickChunks`/生成不会运行。
+Global world border, weather, world clock/time, raids, natural spawning and
+entity AI are not ticked. Chunk lifecycle work is limited to tickets/futures;
+`ServerChunkCache#tick(..., false)` is used so `tickChunks`/spawning does not
+run.
 
-## Sub-tick 与游戏时间语义
+## Sub-tick and game-time semantics
 
-辅助世界通过 `DerivedLevelData` 包装器读取游戏时间，该包装器将 `getGameTime()`
-委托给宿主 `ServerLevel` 本身。因此它会与宿主时钟一比一推进（包括模组维度或
-独立的宿主时钟），并且在服务器冻结时不会推进。在 `now + delay` 调度的 tick 会在
-第一个满足 `gameTime >= now + delay` 的过程处理，与原版先递增再 tick 的顺序
-一致。
+The auxiliary level reads game time through a `DerivedLevelData` wrapper that
+delegates `getGameTime()` to the host `ServerLevel` itself. It therefore advances
+one-for-one with the host clock (including modded dimensions or a separate host
+clock) and does not advance while the server is frozen. A tick scheduled at
+`now + delay` is processed on the first pass with `gameTime >= now + delay`,
+matching vanilla's increment-then-tick order.
 
-`ScheduledTick.subTickOrder` **不是**持久的全局时钟。它只对一个 `Level` 实例内
-的 tick 排序。因此：
+A `ScheduledTick.subTickOrder` is **not** a durable global clock. It only orders
+ticks inside one `Level` instance. Consequently:
 
-- 捕获按优先级/顺序排序，但恢复会分配新的单调顺序；
-- split/refresh 通过该排序列表保持原始相对序列；
-- 延迟相对于捕获游戏时间存储，从不是绝对触发 tick，因此保存/加载往返不会让
-  工作老化或复活；
-- 每个游戏时间运行一次方块逻辑过程，由当前批次调度的 tick 会推迟到下一个游戏
-  时间。
+- capture sorts by priority/order but restore assigns fresh monotonic orders;
+- split/refresh keep the original relative sequence through that sorted list;
+- delays are stored relative to the capture game time, never as absolute
+  trigger ticks, so a save/load round trip does not age or resurrect work;
+- one block-logic pass runs per game time, and ticks scheduled by the current
+  batch are deferred to the next game time.
 
-## 实体策略
+## Entity policy
 
-- 活动区域中的每个非玩家实体都会被弹出。普通实体（物品、TNT、箭、矿车等）使用
-  `StructureEntityProjection`，并应用结构姿态/速度/旋转。成功后移除虚空副本；
-  失败会在 20 tick 冷却后重试并计数。
-- 装饰物（`BlockAttachedEntity`/`HangingEntity`：物品展示框、荧光展示框、画、
-  拴绳结）和可骑乘坐位**不会**作为普通实体弹出。它们由
-  `StructureAttachedEntities` 领养为真实的宿主实体（因此它们的完整原版模型可以
-  渲染），并带有结构局部锚点。
-- 附加的宿主镜像会获得 `noPhysics`、无重力和无敌。`EntityStructureCollision` 已
-  忽略 `noPhysics` 实体；骑乘者是乘客，因此两者都不会被弹出或被骑乘管理器重复
-  携带。
-- 可骑乘镜像保留原版骑乘。每个 tick，镜像会被移动到
-  `structure.pose() * localAnchor`；骑乘者会被移动到它们各自存储的结构局部锚点，
-  这会按完整结构旋转来旋转它们的偏移，同时保留骑乘者自身的偏航/俯仰。
-- 分裂时，附加物会被重新分配给其实心体素或碰撞体最靠近锚点的组件。结构移除时，
-  它会作为普通宿主实体就地释放；如果其宿主实体已被销毁，则附加物会被丢弃，原版
-  会让任何骑乘者下马。
+- Every non-player entity in an active region is ejected. Ordinary entities
+  (items, TNT, arrows, minecarts, ...) use `StructureEntityProjection` with the
+  structure pose/velocity/rotation. Success removes the void copy; failures are
+  retried after a 20-tick cooldown and counted.
+- Decorations (`BlockAttachedEntity`/`HangingEntity`: item frames, glow frames,
+  paintings, leash knots) and rideable seats are **not** ejected as ordinary
+  entities. They are adopted by
+  `StructureAttachedEntities` as real host entities (so their full vanilla model
+  renders) with a structure-local anchor.
+- Attached host mirrors get `noPhysics`, no gravity and invulnerability.
+  `EntityStructureCollision` already ignores `noPhysics` entities; riders are
+  passengers, so neither is ejected or double-carried by the riding manager.
+- A rideable mirror keeps vanilla mounting. Every tick the mirror is moved to
+  `structure.pose() * localAnchor`; riders are moved to their own stored
+  structure-local anchors, which rotates their offset by the full structure
+  rotation while preserving the rider's own yaw/pitch.
+- On a split, an attachment is reassigned to the component whose solid voxel or
+  collider is nearest the anchor. On structure removal it is released in place
+  as a normal host entity; if its host entity was destroyed, the attachment is
+  dropped and vanilla dismounts any rider.
 
-## 集成 API
+## Integration API
 
-`LevelPhysics#attachedEntities()` 返回每世界注册表。放置处理器（由交互代理拥有）
-应在生成真实宿主物品展示框/座位之后调用：
+`LevelPhysics#attachedEntities()` returns the per-level registry. The placement
+handler (owned by the interaction agent) should call, after spawning a real
+host item frame/seat:
 
 ```java
 physics.attachedEntities().attachAtCurrentPosition(entity, structure,
         StructureAttachedEntities.Kind.DECORATION); // or Kind.RIDEABLE
 ```
 
-显式形式包括 `attachDecoration`、`attachRideable` 以及带 `Vector3dc` 结构局部
-锚点（米）加局部偏航的 `attach`。自定义座位物品可以通过 `registerRideableType`/
-`registerRideableClassName` 注册其类型/类；包含 `seat` 的 id/类名会被自动识别。
+Explicit forms are `attachDecoration`, `attachRideable` and `attach` with a
+`Vector3dc` structure-local anchor (metres) plus local yaw. Custom seat items
+may register their type/class through `registerRideableType` /
+`registerRideableClassName`; id/class names containing `seat` are recognised
+automatically.
 
-## 诊断
+## Diagnostics
 
-- `/crythst voiddebug` 打印世界状态、区域、活动区块、待处理和累计的计划方块/
-  流体 tick、随机 tick、事件、邻居、镜像/跳过的方块、被丢弃的工作、实体弹出以及
-  附加失败。
-- 专用的 tick 调度行会打印 `gameTime`、最后实际处理的游戏时间、tick/计划过程
-  计数，以及每个区域的待处理 `block/fluid` 计数。主 tick 行会添加下一个到期
-  触发器、它距现在的延迟、优先级和 sub-tick。
-- 同一行现在包含方块实体计数器：实时方块实体、活动区块内以及世界级列表中的已
-  注册 ticker、待处理 ticker、已加载/总活动区块、随机 tick 的 section、区块激活/
-  重新初始化、排队事件以及回退方块实体 tick。具有随机 tick 作物的结构应显示
-  `randomSections > 0`；仅红石结构正确地显示为零。
-- `/crythst timing` 追加相同的虚空状态。
-- `/crythst status` 包含弹出和附加计数。
-- `EmptyPhysicsLevel#status()` 是单行累计摘要。
-- 设置 `-Dcrythst.void.logTicks=true` 可每 100 个服务器 tick 记录一次相同状态。
-  默认关闭。
+- `/crythst voiddebug` prints level state, regions, active chunks, pending and
+  cumulative scheduled block/fluid ticks, random ticks, events, neighbours,
+  mirrored/skipped blocks, dropped work, entity ejection and attachment
+  failures.
+- A dedicated tick-schedule line prints `gameTime`, the last game time actually
+  processed, tick/scheduled pass counts, and per-region pending `block/fluid`
+  counts. The main tick line adds the next due trigger, its delay from now,
+  priority and sub-tick.
+- The same line now includes block-entity counters: live BEs, registered
+  tickers in active chunks and in the level-wide list, pending tickers,
+  loaded/total active chunks, random-ticking sections, chunk
+  activations/reinitializations, queued events and fallback BE ticks. A
+  structure with random-ticking crops should show `randomSections > 0`;
+  redstone-only structures correctly show zero.
+- `/crythst timing` appends the same void status.
+- `/crythst status` includes ejected and attached counts.
+- `EmptyPhysicsLevel#status()` is the one-line cumulative summary.
+- Set `-Dcrythst.void.logTicks=true` to log the same status every 100 server
+  ticks. It is off by default.
 
-## 测试覆盖与限制
+## Test coverage and limitations
 
-单元测试覆盖纯逻辑部分：tick 预算/结果、按优先级/sub-tick 的全局到期 tick 排序、
-捕获 tick 的标签排序、区域坐标映射、复制状态选择、镜像决策、区块对象重新注册、
-相对延迟/顺序的持久化，以及包含非实心逻辑单元的分裂 tick 归属。实时路径（区块
-ticket、实体 section 加载、原版 ticker 注册以及实际的红石/漏斗/移动活塞行为）
-需要游戏内或专用服务器测试框架；它们不被 JUnit 套件覆盖。使用
-`/crythst voiddebug` 和上述计数器来区分“未注册 ticker”、“ticker 已注册但区块/
-实体 section 不可 tick”以及“ticker 已运行但没有到期工作”。仅红石结构合法地
-报告 `randomTicks=0` 和 `randomSections=0`。
+Unit tests cover the pure parts: tick budgets/results, global due-tick ordering
+by priority/sub-tick, captured-tick tag ordering, region coordinate mapping,
+copy-state selection, mirror decisions, chunk-object re-registration,
+persistence of relative delays/orders, and split tick ownership including
+non-solid logic cells. The live paths (chunk tickets, entity-section load,
+vanilla ticker registration and actual redstone/hopper/moving-piston
+behaviour) need an in-game or dedicated-server harness; they are not covered by
+the JUnit suite. Use `/crythst voiddebug` with the counters above to distinguish
+"no ticker registered", "ticker registered but chunk/entity section not tickable"
+and "ticker ran but no scheduled work was due". Redstone-only structures
+legitimately report `randomTicks=0` and `randomSections=0`.

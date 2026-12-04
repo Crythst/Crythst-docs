@@ -1,14 +1,14 @@
-# 平台、原生库与启动器
+# Platforms, Native Libraries, and Launchers
 
-Crythst 把 libbulletjme 的原生库直接打进 mod jar，运行时根据操作系统、CPU 架构和 Android ABI 选择并解压。本文说明选择逻辑、支持矩阵、启动器注意事项、`SpRelease` → `DpRelease` 切换方法以及 jar 体积取舍。
+Crythst packages libbulletjme's native libraries directly into the mod jar, selecting and extracting them at runtime based on the operating system, CPU architecture, and Android ABI. This document explains the selection logic, the support matrix, launcher considerations, how to switch from `SpRelease` to `DpRelease`, and jar size trade-offs.
 
 ---
 
-## 1. 支持矩阵
+## 1. Support matrix
 
-### 桌面端
+### Desktop
 
-| 操作系统 | 架构 | jar 内资源 | 解压后的文件名 |
+| OS | Architecture | Resource inside the jar | Extracted file name |
 | --- | --- | --- | --- |
 | Windows | x86_64 | `native/windows/x86_64/bulletjme.dll` | `bulletjme-x86_64.dll` |
 | Windows | arm64 | `native/windows/arm64/bulletjme.dll` | `bulletjme-arm64.dll` |
@@ -17,9 +17,9 @@ Crythst 把 libbulletjme 的原生库直接打进 mod jar，运行时根据操�
 | Linux | x86_64 | `native/linux/x86_64/libbulletjme.so` | `libbulletjme-x86_64.so` |
 | Linux | arm64 | `native/linux/arm64/libbulletjme.so` | `libbulletjme-arm64.so` |
 
-### Android（FCL / PojavLauncher 等）
+### Android (FCL / PojavLauncher, etc.)
 
-| ABI | jar 内资源 | 解压后的文件名 |
+| ABI | Resource inside the jar | Extracted file name |
 | --- | --- | --- |
 | `arm64-v8a` | `native/android/arm64-v8a/libbulletjme.so` | `libbulletjme-arm64-v8a.so` |
 | `armeabi-v7a` | `native/android/armeabi-v7a/libbulletjme.so` | `libbulletjme-armeabi-v7a.so` |
@@ -29,11 +29,11 @@ Crythst 把 libbulletjme 的原生库直接打进 mod jar，运行时根据操�
 
 ---
 
-## 2. 原生库选择逻辑
+## 2. Native library selection logic
 
-入口是 `io.mikaple.crythst.physics.bullet.BulletNatives#load()`。它是线程安全的，内部用双重检查锁保证只加载一次。
+The entry point is `io.mikaple.crythst.physics.bullet.BulletNatives#load()`. It is thread-safe and internally uses double-checked locking to ensure it is loaded only once.
 
-### 2.1 加载顺序
+### 2.1 Loading order
 
 ```text
 1. -Dcrythst.bullet.nativePath 指定了文件？
@@ -55,155 +55,155 @@ Crythst 把 libbulletjme 的原生库直接打进 mod jar，运行时根据操�
 7. 调用 NativeLibrary.versionNumber() 校验并记录版本
 ```
 
-如果通过 `BulletNatives#isLoaded()` 检测到原生库已经被另一个模组加载，它会返回 `true`，`loadedFrom()` 可能记录为 `"already loaded by another mod"`，Crythst 会直接复用。
+If `BulletNatives#isLoaded()` detects that the native library has already been loaded by another mod, it returns `true`, `loadedFrom()` may record `"already loaded by another mod"`, and Crythst reuses it directly.
 
-### 2.2 桌面系统识别
+### 2.2 Desktop OS detection
 
-`desktopOs()` 根据 `os.name`：
+`desktopOs()` is based on `os.name`:
 
-| `os.name` 包含 | 内部名称 | 资源目录 |
+| `os.name` contains | Internal name | Resource directory |
 | --- | --- | --- |
 | `win` | `windows` | `native/windows/...` |
 | `mac` / `darwin` | `osx` | `native/osx/...` |
 | `linux` | `linux` | `native/linux/...` |
-| 其他 | 抛 `PhysicsException` | — |
+| Anything else | Throws `PhysicsException` | — |
 
-### 2.3 架构归一化
+### 2.3 Architecture normalization
 
-`normalizeArch(os.arch)`：
+`normalizeArch(os.arch)`:
 
-| `os.arch` 的常见值 | 归一化结果 |
+| Common `os.arch` value | Normalized result |
 | --- | --- |
 | `x86_64`, `amd64`, `x86-64` | `x86_64` |
 | `aarch64`, `arm64` | `arm64` |
 | `arm`, `armv7`, `armv7l`, `armhf` | `arm32` |
 | `x86`, `i386`, `i486`, `i586`, `i686` | `x86` |
 | `riscv64` | `riscv64` |
-| 其他 | 原样返回，最终由平台检查抛异常 |
+| Anything else | Returned as-is; the platform check eventually throws an exception |
 
-桌面端只接受 `x86_64` 和 `arm64`；其他桌面架构会抛 `PhysicsException("Unsupported CPU architecture: ...")`。
+The desktop side accepts only `x86_64` and `arm64`; other desktop architectures throw `PhysicsException("Unsupported CPU architecture: ...")`.
 
-### 2.4 Android 识别
+### 2.4 Android detection
 
-`isAndroid()` 依次检查：
+`isAndroid()` checks the following in order:
 
-1. `-Dcrythst.android=true`；
-2. `java.runtime.name`、`java.vendor`、`java.vm.name` 是否包含 `android`；
-3. 能否加载 `android.os.Build`；
-4. 环境变量中是否存在以 `POJAV` 或 `FCL` 开头的键。
+1. `-Dcrythst.android=true`;
+2. Whether `java.runtime.name`, `java.vendor`, or `java.vm.name` contains `android`;
+3. Whether `android.os.Build` can be loaded;
+4. Whether any environment variable key starts with `POJAV` or `FCL`.
 
-任意一项命中就按 Android 处理。
+If any item matches, it is treated as Android.
 
-### 2.5 Android ABI 映射
+### 2.5 Android ABI mapping
 
-| 归一化架构 | ABI |
+| Normalized architecture | ABI |
 | --- | --- |
 | `arm64` | `arm64-v8a` |
 | `arm32` | `armeabi-v7a` |
 | `x86_64` | `x86_64` |
 | `x86` | `x86` |
 | `riscv64` | `riscv64` |
-| 其他 | 抛 `PhysicsException("Unsupported Android ABI: ...")` |
+| Anything else | Throws `PhysicsException("Unsupported Android ABI: ...")` |
 
-注意：这里用的是当前 **JVM 进程** 的 `os.arch`，不是设备理论支持的 ABI。32 位启动器在 64 位设备上可能报告 `armv7l`，此时会选择 `armeabi-v7a`，这是正确的。
+Note: this uses the `os.arch` of the current **JVM process**, not the ABIs the device theoretically supports. A 32-bit launcher on a 64-bit device may report `armv7l`, in which case `armeabi-v7a` is selected, and that is correct.
 
-### 2.6 解压位置
+### 2.6 Extraction location
 
-默认：
+Default:
 
 ```text
 ${java.io.tmpdir}/crythst-bullet-23.2.0/
 ```
 
-可用 `-Dcrythst.bullet.nativeDir=/writable/dir` 覆盖。解压目录必须：
+This can be overridden with `-Dcrythst.bullet.nativeDir=/writable/dir`. The extraction directory must:
 
-- 可写；
-- 允许 `System.load` / `dlopen`；
-- 最好位于应用私有目录（Android）或稳定的临时目录（桌面）。
+- be writable;
+- allow `System.load` / `dlopen`;
+- preferably be in the app's private directory (Android) or a stable temporary directory (desktop).
 
-如果同一目录已有旧版本文件，`Files.copy(..., REPLACE_EXISTING)` 会覆盖。
+If an older version's file already exists in the same directory, `Files.copy(..., REPLACE_EXISTING)` will overwrite it.
 
 ---
 
-## 3. 覆盖属性
+## 3. Override properties
 
-| 属性 | 行为 | 适用场景 |
+| Property | Behavior | Use case |
 | --- | --- | --- |
-| `-Dcrythst.bullet.nativePath=/abs/path/libbulletjme.so` | 直接 `System.load` 该文件，不读 jar 内资源 | 启动器已有正确原生库、调试自定义构建、jar 资源损坏 |
-| `-Dcrythst.bullet.nativeDir=/abs/dir` | 把 jar 内原生库解压到指定目录 | Android 私有目录、`/tmp` 不可执行的系统、多个实例隔离 |
-| `-Dcrythst.android=true` | 强制走 Android 资源路径 | 启动器伪装成桌面 JVM、自动检测失败 |
+| `-Dcrythst.bullet.nativePath=/abs/path/libbulletjme.so` | Loads that file directly via `System.load`, without reading the jar's resources | The launcher already has a correct native library, debugging a custom build, or jar resources are corrupted |
+| `-Dcrythst.bullet.nativeDir=/abs/dir` | Extracts the jar's native library to the specified directory | Android private directory, systems where `/tmp` is not executable, isolating multiple instances |
+| `-Dcrythst.android=true` | Forces the Android resource path | Launcher masquerading as a desktop JVM, auto-detection failure |
 
-示例（Pojav/FCL 的 JVM 参数）：
+Example (Pojav/FCL JVM arguments):
 
 ```text
 -Dcrythst.bullet.nativeDir=/data/user/0/<package>/files/crythst
 ```
 
-示例（改用外部库）：
+Example (using an external library):
 
 ```text
 -Dcrythst.bullet.nativePath=/opt/mods/native/libbulletjme.so
 ```
 
-> `nativePath` 指向的文件必须与当前进程的 OS/ABI 和 libbulletjme 版本匹配。Crythst 会调用 `NativeLibrary.versionNumber()` 校验能否正常加载并报告版本，但不会强制拒绝不同版本；版本不一致可能导致 JNI 符号或行为不兼容。
+> The file pointed to by `nativePath` must match the current process's OS/ABI and the libbulletjme version. Crythst calls `NativeLibrary.versionNumber()` to verify that it loads correctly and to report the version, but it does not forcibly reject different versions; a version mismatch may cause incompatible JNI symbols or behavior.
 
 ---
 
-## 4. FCL / PojavLauncher 注意事项
+## 4. FCL / PojavLauncher considerations
 
-### 4.1 优先使用启动器提供的库
+### 4.1 Prefer the library provided by the launcher
 
-很多 Android 启动器会通过 `java.library.path` 暴露 `libbulletjme.so`。Crythst 先尝试解压 jar 内对应 ABI 的 `.so`；如果失败，再由 `trySystemLoad()` 回退到 `System.loadLibrary("bulletjme")`。如果成功，日志类似：
+Many Android launchers expose `libbulletjme.so` through `java.library.path`. Crythst first tries to extract the `.so` for the corresponding ABI from the jar; if that fails, `trySystemLoad()` falls back to `System.loadLibrary("bulletjme")`. If successful, the log looks similar to:
 
 ```text
 Loaded libbulletjme through the launcher's native path
 ```
 
-这通常比从 jar 解压更可靠，因为启动器更清楚 Android 的库加载限制。
+This is usually more reliable than extracting from the jar, because launchers understand Android's library loading restrictions better.
 
-### 4.2 解压失败与回退
+### 4.2 Extraction failure and fallback
 
-Android 10+ 对可执行文件、私有目录和 `dlopen` 有额外限制。某些启动器不允许从应用私有目录 `dlopen` 解压出来的 `.so`。Crythst 的行为：
+Android 10+ imposes additional restrictions on executable files, private directories, and `dlopen`. Some launchers do not allow `dlopen`ing an `.so` extracted from the app's private directory. Crythst behaves as follows:
 
-1. 先尝试解压并 `System.load`；
-2. 如果抛 `IOException` 或 `UnsatisfiedLinkError`，再尝试 `System.loadLibrary("bulletjme")`；
-3. 仍失败则抛 `PhysicsException("Could not load libbulletjme (...)", cause)`。
+1. First try extracting and `System.load`;
+2. If `IOException` or `UnsatisfiedLinkError` is thrown, then try `System.loadLibrary("bulletjme")`;
+3. If it still fails, throw `PhysicsException("Could not load libbulletjme (...)", cause)`.
 
-如果日志显示解压路径但加载失败，优先：
+If the log shows an extraction path but loading fails, prefer:
 
-- 设置 `-Dcrythst.bullet.nativeDir` 到启动器可加载的目录；
-- 或设置 `-Dcrythst.bullet.nativePath` 指向启动器已有的 `libbulletjme.so`；
-- 确认进程 ABI 与文件 ABI 一致（`arm64-v8a` 进程不能加载 `armeabi-v7a` 的库，反之亦然）。
+- setting `-Dcrythst.bullet.nativeDir` to a directory the launcher can load from;
+- or setting `-Dcrythst.bullet.nativePath` to point at the launcher's existing `libbulletjme.so`;
+- confirming that the process ABI matches the file ABI (an `arm64-v8a` process cannot load an `armeabi-v7a` library, and vice versa).
 
-### 4.3 ABI 与 `os.arch`
+### 4.3 ABI and `os.arch`
 
-部分启动器可能报告不常见的 `os.arch`（例如 `arm64-v8a`、`aarch64`、`armv8l`）。Crythst 已归一化常见别名；如果仍报 `Unsupported Android ABI`，用 `-Dcrythst.bullet.nativePath` 直接指定正确文件。
+Some launchers may report an uncommon `os.arch` (for example, `arm64-v8a`, `aarch64`, `armv8l`). Crythst already normalizes common aliases; if `Unsupported Android ABI` is still reported, use `-Dcrythst.bullet.nativePath` to specify the correct file directly.
 
-### 4.4 32 位与 64 位
+### 4.4 32-bit and 64-bit
 
-- 32 位 Android 进程使用 `armeabi-v7a` 或 `x86`；
-- 64 位 Android 进程使用 `arm64-v8a`、`x86_64` 或 `riscv64`；
-- 设备支持 64 位不代表启动器进程是 64 位；以 `os.arch` 为准。
+- A 32-bit Android process uses `armeabi-v7a` or `x86`;
+- A 64-bit Android process uses `arm64-v8a`, `x86_64`, or `riscv64`;
+- The device supporting 64-bit does not mean the launcher process is 64-bit; `os.arch` is authoritative.
 
-### 4.5 其他模组已加载 bulletjme
+### 4.5 Another mod has already loaded bulletjme
 
-如果另一个模组已经加载了 libbulletjme，Crythst 会复用。此时：
+If another mod has already loaded libbulletjme, Crythst reuses it. In this case:
 
-- 日志会显示 `already loaded by another mod`；
-- 实际版本以 `NativeLibrary.versionNumber()` 为准；
-- 若版本差异很大，可能出现 `NoSuchMethodError` / `UnsatisfiedLinkError`；请统一到 libbulletjme 23.2.0 或联系该模组作者。
+- the log will show `already loaded by another mod`;
+- the actual version is determined by `NativeLibrary.versionNumber()`;
+- if the versions differ greatly, `NoSuchMethodError` / `UnsatisfiedLinkError` may occur; unify on libbulletjme 23.2.0 or contact that mod's author.
 
-### 4.6 桌面端 ARM
+### 4.6 Desktop ARM
 
-- Linux arm64、Windows arm64、macOS arm64 都包含原生库；
-- macOS 在 Rosetta 2 下运行 x86_64 JVM 时，`os.arch` 通常是 `x86_64`，会加载 x86_64 dylib；原生 arm64 JVM 会加载 arm64 dylib；
-- Windows on ARM 上如果使用 x86_64 JVM（模拟），会加载 x86_64 DLL；原生 arm64 JVM 会加载 arm64 DLL。
+- Linux arm64, Windows arm64, and macOS arm64 all include native libraries;
+- On macOS, when running an x86_64 JVM under Rosetta 2, `os.arch` is usually `x86_64`, so the x86_64 dylib is loaded; a native arm64 JVM loads the arm64 dylib;
+- On Windows on ARM, if an x86_64 JVM is used (emulation), the x86_64 DLL is loaded; a native arm64 JVM loads the arm64 DLL.
 
 ---
 
 ## 5. `SpRelease` → `DpRelease`
 
-libbulletjme 提供单精度（`SpRelease`）和双精度（`DpRelease`）两种原生构建。默认是 `SpRelease`：
+libbulletjme provides single-precision (`SpRelease`) and double-precision (`DpRelease`) native builds. The default is `SpRelease`:
 
 ```properties
 # gradle.properties
@@ -211,21 +211,21 @@ libbulletjme_version=23.2.0
 libbulletjme_native_flavour=SpRelease
 ```
 
-### 5.1 切换方法
+### 5.1 How to switch
 
-把 `libbulletjme_native_flavour` 改成 `DpRelease`：
+Change `libbulletjme_native_flavour` to `DpRelease`:
 
 ```properties
 libbulletjme_native_flavour=DpRelease
 ```
 
-然后重新构建：
+Then rebuild:
 
 ```bash
 ./gradlew clean build
 ```
 
-`build.gradle` 中所有平台依赖都使用同一个 classifier：
+All platform dependencies in `build.gradle` use the same classifier:
 
 ```groovy
 bulletNatives "com.github.stephengold:Libbulletjme-Linux64:${libbulletjme_version}:${libbulletjme_native_flavour}"
@@ -233,45 +233,45 @@ bulletNatives "com.github.stephengold:Libbulletjme-Linux64:${libbulletjme_versio
 bulletAndroidNatives "com.github.stephengold:Libbulletjme-Android:${libbulletjme_version}:${libbulletjme_native_flavour}@aar"
 ```
 
-因此改一处即可让桌面和 Android 都切换到双精度原生库。**Java 类不需要改动**；libbulletjme 的 JVM 类与原生库通过同一套 JNI 接口通信。
+Therefore, changing one place switches both desktop and Android to the double-precision native libraries. **No Java classes need to change**; libbulletjme's JVM classes communicate with the native libraries through the same JNI interface.
 
-### 5.2 验证
+### 5.2 Verification
 
-启动或测试时，`BulletNatives#validateVersion()` 会记录：
+At startup or during tests, `BulletNatives#validateVersion()` logs:
 
 ```text
 libbulletjme native version 23.2.0 (double precision: false)
 ```
 
-切换到 `DpRelease` 后应显示 `true`。
+After switching to `DpRelease`, it should show `true`.
 
-### 5.3 取舍
+### 5.3 Trade-offs
 
-| 方面 | `SpRelease`（默认） | `DpRelease` |
+| Aspect | `SpRelease` (default) | `DpRelease` |
 | --- | --- | --- |
-| 坐标精度 | 单精度；Crythst 用可重定位原点补偿 | 双精度；远坐标更稳定 |
-| 内存/带宽 | 较低 | 较高 |
-| 性能 | 通常略快 | 通常略慢 |
-| 原生库体积 | 较小 | 较大 |
-| 适用场景 | 普通世界、性能优先 | 超大世界、远坐标、对精度敏感 |
+| Coordinate precision | Single precision; Crythst compensates with a relocatable origin | Double precision; more stable at far coordinates |
+| Memory/bandwidth | Lower | Higher |
+| Performance | Usually slightly faster | Usually slightly slower |
+| Native library size | Smaller | Larger |
+| Use cases | Ordinary worlds, performance first | Very large worlds, far coordinates, precision-sensitive |
 
-即使使用 `DpRelease`，Crythst 的原点重定位仍然有意义：它把模拟区域保持在 Bullet 原生空间的中心附近，减少 broadphase 和求解器的数值压力。
+Even with `DpRelease`, Crythst's origin relocation is still meaningful: it keeps the simulated region near the center of Bullet's native space, reducing numerical pressure on the broadphase and solver.
 
-### 5.4 清理旧资源
+### 5.4 Cleaning up old resources
 
-原生库是通过 `collectNativeLibraries` 复制到 `build/generated/native-resources` 再打进 jar 的。切换 flavour 后建议执行 `./gradlew clean build`，避免旧的 `SpRelease` 文件残留在增量构建目录中。
+The native libraries are copied to `build/generated/native-resources` by `collectNativeLibraries` and then packaged into the jar. After switching flavours, it is recommended to run `./gradlew clean build` to avoid old `SpRelease` files lingering in the incremental build directory.
 
 ---
 
-## 6. jar 体积
+## 6. Jar size
 
-当前构建把所有平台的原生库都打进主 jar：
+The current build packages all platforms' native libraries into the main jar:
 
-- 11 个原生文件（6 个桌面 + 5 个 Android）；
-- 解压后总计约 **35.7 MB**；
-- 压缩后的完整 jar 约 **15 MB**（随版本和压缩率略有变化）。
+- 11 native files (6 desktop + 5 Android);
+- about **35.7 MB** total after extraction;
+- the compressed full jar is about **15 MB** (varies slightly with version and compression ratio).
 
-`sourcesJar` 通过以下配置排除原生库：
+`sourcesJar` excludes the native libraries with the following configuration:
 
 ```groovy
 tasks.named('sourcesJar').configure {
@@ -280,37 +280,37 @@ tasks.named('sourcesJar').configure {
 }
 ```
 
-### 6.1 裁剪思路
+### 6.1 Trimming approach
 
-如果只面向部分平台，可以在 `build.gradle` 中删除不需要的 `bulletNatives` / `bulletAndroidNatives` 行，或只保留目标 ABI。示例思路（不要直接照抄到本仓库，按需修改）：
+If you target only some platforms, you can remove the unneeded `bulletNatives` / `bulletAndroidNatives` lines in `build.gradle`, or keep only the target ABIs. Example approach (do not copy this directly into this repository; modify as needed):
 
 ```groovy
 // 只保留 Linux x86_64 桌面原生库
 bulletNatives "com.github.stephengold:Libbulletjme-Linux64:${libbulletjme_version}:${libbulletjme_native_flavour}"
 ```
 
-Android 如果只保留 `arm64-v8a`，仍需要 `Libbulletjme-Android` AAR 的 `jni/` 内容；`collectNativeLibraries` 会把 `jni/**` 重映射到 `native/android/**`。裁剪后再清理构建目录。
+If keeping only `arm64-v8a` on Android, the `jni/` contents of the `Libbulletjme-Android` AAR are still needed; `collectNativeLibraries` remaps `jni/**` to `native/android/**`. After trimming, clean the build directory.
 
-### 6.2 不要只删资源
+### 6.2 Do not just delete the resources
 
-如果你从 jar 中排除 `native/**`，必须确保运行环境通过以下方式之一提供原生库：
+If you exclude `native/**` from the jar, you must ensure the runtime environment provides the native library in one of the following ways:
 
-- `-Dcrythst.bullet.nativePath`；
-- 启动器的 `java.library.path`；
-- 另一个模组已经加载了兼容的 libbulletjme。
+- `-Dcrythst.bullet.nativePath`;
+- the launcher's `java.library.path`;
+- another mod has already loaded a compatible libbulletjme.
 
-否则会在首次创建物理世界时抛 `PhysicsException`。
+Otherwise a `PhysicsException` will be thrown when the first physics world is created.
 
-### 6.3 取舍建议
+### 6.3 Recommendations
 
-- **发布通用 jar**：保留全部 11 个原生库，开箱即用；
-- **桌面专用包**：移除 Android AAR，jar 明显变小；
-- **Android 专用包**：移除 6 个桌面原生库，只保留目标 ABI；
-- **性能/精度优先**：使用 `DpRelease`，接受更大的原生库和略慢的求解。
+- **Publishing a universal jar**: keep all 11 native libraries, works out of the box;
+- **Desktop-only package**: remove the Android AAR, and the jar shrinks noticeably;
+- **Android-only package**: remove the 6 desktop native libraries and keep only the target ABIs;
+- **Performance/precision first**: use `DpRelease` and accept larger native libraries and a slightly slower solve.
 
 ---
 
-## 7. 构建与运行
+## 7. Building and running
 
 ```bash
 # 完整构建（会先收集原生库）
@@ -324,39 +324,39 @@ Android 如果只保留 `arm64-v8a`，仍需要 `Libbulletjme-Android` AAR 的 `
 ./gradlew runServer
 ```
 
-要求 JDK 25。Gradle 通过 toolchain 检查 `java_version=25`。
+Requires JDK 25. Gradle checks `java_version=25` via the toolchain.
 
-原生库收集任务：
+Native library collection tasks:
 
-- `unpackAndroidAar`：从 `Libbulletjme-Android` AAR 中取出 `jni/**`；
-- `collectNativeLibraries`：从 6 个桌面 artifact 中取出 `native/**`，把 Android 的 `jni/**` 重映射为 `native/android/**`，统一复制到 `build/generated/native-resources`；
-- `processResources` 依赖它，所以 `build` / `runClient` 会自动执行。
+- `unpackAndroidAar`: extracts `jni/**` from the `Libbulletjme-Android` AAR;
+- `collectNativeLibraries`: extracts `native/**` from the 6 desktop artifacts, remaps Android's `jni/**` to `native/android/**`, and copies everything into `build/generated/native-resources`;
+- `processResources` depends on it, so `build` / `runClient` run it automatically.
 
 ---
 
-## 8. 故障排查
+## 8. Troubleshooting
 
-| 现象 | 可能原因 | 处理 |
+| Symptom | Possible cause | Resolution |
 | --- | --- | --- |
-| `PhysicsException: Bundled native library is missing: /native/...` | OS/架构不在支持矩阵，或资源未打进 jar | 检查 `os.name` / `os.arch`；用 `nativePath`；确认 `build.gradle` 包含对应 artifact |
-| `PhysicsException: Unsupported operating system` | 非 Windows/macOS/Linux 桌面系统 | 使用 Android 检测或换平台；Crythst 桌面端不支持其他 OS |
-| `PhysicsException: Unsupported CPU architecture` | 桌面 `os.arch` 不是 x86_64/arm64 | 使用对应架构的 JVM；或用 `nativePath` 提供库 |
-| `PhysicsException: Unsupported Android ABI` | `os.arch` 未映射 | 用 `-Dcrythst.bullet.nativePath` 指定正确 ABI 的 `.so` |
-| `UnsatisfiedLinkError`（解压后） | 目录不可执行、ABI 不匹配、Android `dlopen` 限制 | 设置 `nativeDir` 到应用私有/可执行目录；或 `nativePath`；确认 ABI |
-| Android 上解压失败但 `System.loadLibrary` 成功 | 启动器库路径可用 | 正常行为，日志显示 “launcher's native path” |
-| 日志显示 `already loaded by another mod` | 其他模组先加载了 bulletjme | 确认版本兼容；必要时移除重复模组或统一版本 |
-| 日志 `double precision: false` | 当前是 `SpRelease` | 若需要双精度，改 `libbulletjme_native_flavour=DpRelease` 并 `clean build` |
-| 启动后没有调试线框 | 只在单人集成服务器启用；`debug` 未开启 | 单人世界执行 `/crythst debug`；多人环境暂不支持 |
-| `jar` 过大 | 包含全部平台原生库 | 参考第 6 节裁剪 |
+| `PhysicsException: Bundled native library is missing: /native/...` | The OS/architecture is not in the support matrix, or resources were not packaged into the jar | Check `os.name` / `os.arch`; use `nativePath`; confirm `build.gradle` includes the corresponding artifact |
+| `PhysicsException: Unsupported operating system` | A desktop OS other than Windows/macOS/Linux | Use Android detection or switch platforms; Crythst's desktop side does not support other OSes |
+| `PhysicsException: Unsupported CPU architecture` | Desktop `os.arch` is not x86_64/arm64 | Use a JVM for the corresponding architecture; or provide the library via `nativePath` |
+| `PhysicsException: Unsupported Android ABI` | `os.arch` is not mapped | Use `-Dcrythst.bullet.nativePath` to specify an `.so` for the correct ABI |
+| `UnsatisfiedLinkError` (after extraction) | Directory not executable, ABI mismatch, Android `dlopen` restrictions | Set `nativeDir` to an app-private/executable directory; or use `nativePath`; confirm the ABI |
+| Extraction fails on Android but `System.loadLibrary` succeeds | The launcher library path is available | Normal behavior; the log shows "launcher's native path" |
+| Log shows `already loaded by another mod` | Another mod loaded bulletjme first | Confirm version compatibility; remove the duplicate mod or unify versions if necessary |
+| Log `double precision: false` | Currently `SpRelease` | If double precision is needed, change `libbulletjme_native_flavour=DpRelease` and `clean build` |
+| No debug wireframe after startup | Only enabled on the singleplayer integrated server; `debug` is not enabled | Run `/crythst debug` in a singleplayer world; multiplayer is not yet supported |
+| `jar` too large | Includes native libraries for all platforms | See Section 6 for trimming |
 
 ---
 
-## 9. 许可
+## 9. License
 
-libbulletjme 的原生库和 JVM 类遵循其自身许可：
+libbulletjme's native libraries and JVM classes follow their own licenses:
 
-- libbulletjme：BSD 3-Clause；
-- Bullet Physics：zlib；
-- V-HACD：BSD 风格许可。
+- libbulletjme: BSD 3-Clause;
+- Bullet Physics: zlib;
+- V-HACD: BSD-style license.
 
-Crythst 本身是 MIT。完整第三方声明见仓库根目录的 [THIRD_PARTY_NOTICES.md](https://github.com/Crythst/Crythst-lib/blob/main/THIRD_PARTY_NOTICES.md)。
+Crythst itself is MIT. For the complete third-party notices, see [THIRD_PARTY_NOTICES.md](https://github.com/Crythst/Crythst-lib/blob/main/THIRD_PARTY_NOTICES.md) in the repository root.

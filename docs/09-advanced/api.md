@@ -1,12 +1,19 @@
-# Crythst 公共 API（v2）
+# Crythst Public API (v2)
 
-包：`io.mikaple.crythst.api`
+Package: `io.mikaple.crythst.api`
 
-这是面向第三方模组的受支持原生接口面。它封装了物理引擎、结构容器、装配、交互钩子以及客户端渲染视图，调用方无需导入 mixin。内部实现可能在版本之间变化；下面这些类型才是兼容性约定。
+This is the supported native surface for third-party mods. It wraps the physics
+engine, structure containers, assembly, interaction hooks and client render
+views without requiring callers to import mixins. Internals may change between
+releases; the types below are the compatibility contract.
 
-该 API 以服务端为权威。物理体、结构、装配、冲量以及速度查询必须在服务端线程上使用。客户端代码可以读取仅存在于客户端的渲染视图和快照，但不得调用原生物理体方法。针对 Create Aeronautics 的差距分析见 [`API_GAP_ANALYSIS.md`](https://github.com/Crythst/Crythst-lib/blob/main/API_GAP_ANALYSIS.md)。
+The API is server-authoritative. Physics bodies, structures, assembly,
+impulses and velocity queries must be used on the server thread. Client code can
+read the client-only render views and snapshots but must not call native body
+methods. The Create Aeronautics gap analysis lives in
+[`API_GAP_ANALYSIS.md`](https://github.com/Crythst/Crythst-lib/blob/main/API_GAP_ANALYSIS.md).
 
-## 快速开始
+## Quick start
 
 ```java
 import io.mikaple.crythst.api.CrythstApi;
@@ -28,38 +35,41 @@ if (physics != null && structures != null) {
 
 ---
 
-## 1. 物理句柄与管线
+## 1. Physics handles and pipeline
 
 ### `physics/RigidBodyHandle`
 
-对 `PhysicsStructure` 物理体或松散体（loose body）的轻量视图。
+A lightweight view over a `PhysicsStructure` body or a loose body.
 
-| 方法 | 单位 / 含义 |
+| Method | Units / meaning |
 | --- | --- |
-| `long id()` | 物理体 id，在其所属世界中唯一 |
-| `boolean isValid()` | 物理体仍然存在 / 结构尚未关闭 |
-| `PhysicsStructure structure()` | 封装的结构；若为松散体则为 `null` |
-| `applyImpulseAtPoint(Vector3dc point, Vector3dc impulse)` | 点为世界坐标（米），冲量单位为 N·s |
-| `applyLinearImpulse(Vector3dc impulse)` | 作用于质心的冲量，单位 N·s |
-| `applyAngularImpulse(Vector3dc impulse)` | 角冲量，单位 N·m·s |
-| `applyTorqueImpulse(Vector3dc torque)` | 角冲量的别名 |
-| `applyLinearAndAngularImpulse(Vector3dc linear, Vector3dc angular)` | 单次调用，单位 N·s + N·m·s |
-| `getLinearVelocity(Vector3d dest)` | 世界坐标下的线速度，单位 m/s |
-| `getAngularVelocity(Vector3d dest)` | 世界坐标下的角速度，单位 rad/s |
-| `getVelocityAtPoint(Vector3dc point, Vector3d dest)` | `v + ω × r`，单位 m/s |
-| `addLinearAndAngularVelocity(Vector3dc linear, Vector3dc angular)` | 叠加，单位 m/s + rad/s |
-| `teleport(Vector3dc position, Quaterniondc orientation)` | 结构的**原点**，而非质心 |
-| `getPosition()` / `getPosition(Vector3d)` | 结构/物理体原点，世界坐标米 |
-| `getOrientation()` / `getOrientation(Quaterniond)` | 世界坐标下的旋转 |
+| `long id()` | body id, unique in its world |
+| `boolean isValid()` | body still exists / structure not closed |
+| `PhysicsStructure structure()` | wrapped structure, or `null` for a loose body |
+| `applyImpulseAtPoint(Vector3dc point, Vector3dc impulse)` | point in world metres, impulse in N·s |
+| `applyLinearImpulse(Vector3dc impulse)` | centre-of-mass impulse, N·s |
+| `applyAngularImpulse(Vector3dc impulse)` | angular impulse, N·m·s |
+| `applyTorqueImpulse(Vector3dc torque)` | alias of angular impulse |
+| `applyLinearAndAngularImpulse(Vector3dc linear, Vector3dc angular)` | one call, N·s + N·m·s |
+| `getLinearVelocity(Vector3d dest)` | world linear velocity, m/s |
+| `getAngularVelocity(Vector3d dest)` | world angular velocity, rad/s |
+| `getVelocityAtPoint(Vector3dc point, Vector3d dest)` | `v + ω × r`, m/s |
+| `addLinearAndAngularVelocity(Vector3dc linear, Vector3dc angular)` | additive, m/s + rad/s |
+| `teleport(Vector3dc position, Quaterniondc orientation)` | structure **origin**, not centre of mass |
+| `getPosition()` / `getPosition(Vector3d)` | structure/body origin, world metres |
+| `getOrientation()` / `getOrientation(Quaterniond)` | world rotation |
 | `getMass()` | kg |
-| `getCenterOfMass()` | 世界空间中的质心，单位为米 |
-| `massData()` | 结构/物理体局部坐标系下的 `MassData` |
+| `getCenterOfMass()` | world-space centre of mass, metres |
+| `massData()` | `MassData` in structure/body local frame |
 
-`MassData` 以防御性副本的形式提供 `mass()`、`inverseMass()`、`inertia()`、`inverseInertia()` 和 `centerOfMass()`。结构的惯性会按 `massScale` 缩放；松散体报告零惯性，因为通用形状接口没有张量。
+`MassData` exposes `mass()`, `inverseMass()`, `inertia()`,
+`inverseInertia()` and `centerOfMass()` as defensive copies. Structure inertia
+is scaled by `massScale`; loose bodies report zero inertia because the generic
+shape interface has no tensor.
 
 ### `physics/PhysicsPipeline`
 
-围绕某一 level 的 `LevelPhysics` 的服务端适配器。
+Server-side adapter around one level's `LevelPhysics`.
 
 ```java
 PhysicsPipeline pipeline = CrythstApi.physics(level);
@@ -72,13 +82,21 @@ pipeline.getAngularVelocity(id, dest);
 pipeline.addLinearAndAngularVelocity(id, linear, angular);
 ```
 
-`body(id)` 与 `containsBody(id)` 会先搜索结构，再搜索松散体。`structures()` 返回不可变快照。若物理体不存在，变更类方法返回 `false`；速度查询则写入零。
+`body(id)` and `containsBody(id)` search structures first, then loose bodies.
+`structures()` returns an immutable snapshot. Missing bodies make the mutating
+methods return `false`; velocity queries write zero.
 
-该管线刻意**不**暴露步进接口。Crythst 的固定步长时钟通过 `LevelPhysics.tick` 驱动模拟；手动步进会破坏地形加载、方块逻辑与渲染插值。
+The pipeline deliberately does **not** expose stepping. Crythst's fixed-step
+clock drives simulation from `LevelPhysics.tick`; manual stepping would break
+terrain loading, block logic and render interpolation.
 
-### 约束（`physics/constraint`）
+### Constraints (`physics/constraint`)
 
-约束通过管线或直接通过结构创建与移除。对于约束所属的结构，frame、锚点和轴始终为**结构局部坐标系下的米**；对于锚定到世界的关节，B 侧为世界空间，其数值会被直接使用。`ConstraintFrames` 为自定义集成暴露了相同的结构↔世界↔物理体转换。
+Constraints are created and removed through the pipeline or directly through a
+structure. Frames, anchors and axes are always **structure-local metres** for
+the structure they belong to; for a world-anchored joint, side B is world-space
+and its values are used directly. `ConstraintFrames` exposes the same
+structure↔world↔body conversions for custom integrations.
 
 ```java
 PhysicsPipeline pipeline = CrythstApi.physics(level);
@@ -110,23 +128,55 @@ List<StructureConstraintHandle> mine = a.constraints();
 int removed = a.removeAllConstraints();
 ```
 
-| 配置 | 后端关节 | 自由度 |
+| Configuration | Backend joint | Degrees of freedom |
 | --- | --- | --- |
-| `FixedConstraintConfiguration` | 所有限位均为零的 6-DOF | 无（焊接） |
-| `FreeConstraintConfiguration` | 点对点 | 3 个旋转自由度 |
-| `RotaryConstraintConfiguration` | 铰链 | 1 个旋转自由度 + 可选电机 |
-| `GenericConstraintConfiguration` | 滑块 | 1 个平移自由度（局部 X 轴）+ 角度限位 + 可选线性电机 |
-| `SixDofConstraintConfiguration` | `btGeneric6DofSpring2Constraint`（`New6Dof`） | 全部 6 个自由度，可分别限位/自由/锁定，支持每轴电机与弹簧 |
+| `FixedConstraintConfiguration` | 6-DOF with all limits zero | none (weld) |
+| `FreeConstraintConfiguration` | point-to-point | 3 rotational |
+| `RotaryConstraintConfiguration` | hinge | 1 rotational + optional motor |
+| `GenericConstraintConfiguration` | slider | 1 translational (local X) + angular limit + optional linear motor |
+| `SixDofConstraintConfiguration` | `btGeneric6DofSpring2Constraint` (`New6Dof`) | all 6, independently limited/free/locked, with per-axis motors and springs |
 
-`StructureConstraintHandle` 暴露 `id()`、`type()`、`enabled()`、`setEnabled`、`isValid()`、`remove()`、`involves`、`structureA/B`、`bodyIdA/B`、`configuration()`、局部/世界 frame 与锚点（`localFrameA/B`、`worldFrameA/B`、`localAnchorA/B`、`worldAnchorA/B`、`axisQuaternionA/B`、`localAxisA/B`、`worldAxisA/B`）以及总求解器冲量反馈（`appliedImpulse`、`setFeedbackEnabled`）。铰链电机使用 `supportsMotor`、`setMotorEnabled`、`motorTargetVelocity`、`maxMotorImpulse`。6-DOF 句柄还额外暴露 `supportsDofControl`、`dofConfiguration`、`setLimits`、`setAxisFree`、`setDofMotor`、`setDofMotorEnabled`、`setDofMotorTargetVelocity`、`setDofMaxMotorForce`、`setDofSpring`、`setDofSpringEnabled`、`setDofStiffness` 与 `setDofDamping`。管线上的 `constraints()` 返回世界中的所有关节；结构上的 `constraints()` 只返回涉及该物理体的关节。
+`StructureConstraintHandle` exposes `id()`, `type()`, `enabled()`,
+`setEnabled`, `isValid()`, `remove()`, `involves`, `structureA/B`,
+`bodyIdA/B`, `configuration()`, local/world frames and anchors
+(`localFrameA/B`, `worldFrameA/B`, `localAnchorA/B`, `worldAnchorA/B`,
+`axisQuaternionA/B`, `localAxisA/B`, `worldAxisA/B`) and total solver impulse
+feedback
+(`appliedImpulse`, `setFeedbackEnabled`). Hinge motors use
+`supportsMotor`, `setMotorEnabled`, `motorTargetVelocity`, `maxMotorImpulse`.
+6-DOF handles additionally expose `supportsDofControl`, `dofConfiguration`,
+`setLimits`, `setAxisFree`, `setDofMotor`, `setDofMotorEnabled`,
+`setDofMotorTargetVelocity`, `setDofMaxMotorForce`, `setDofSpring`,
+`setDofSpringEnabled`, `setDofStiffness` and `setDofDamping`.
+`constraints()` on a pipeline returns every joint in the world; on a structure
+it returns only joints involving that body.
 
-**6-DOF 语义。** 轴顺序依次为 X/Y/Z 平移，然后是 X/Y/Z 旋转。线性限位/速度/力使用米、m/s 和牛顿；角度类使用弧度、rad/s 和牛顿·米。`DofAxisConfiguration.disabled()` 表示该轴自由（不受约束）；`locked()` 将其固定在零位，`limited(lo, hi)` 将其约束到一个范围内。这里使用 Bullet 的 spring2 关节，因此支持每轴弹簧刚度/阻尼。Bullet 只暴露总关节冲量，不暴露每轴冲量；`appliedImpulse()` 返回该标量（除非反馈可用且已启用，否则为零）。
+**6-DOF semantics.** Axis order is X/Y/Z translation then X/Y/Z rotation.
+Linear limits/velocities/forces use metres, m/s and newtons; angular ones use
+radians, rad/s and newton-metres. `DofAxisConfiguration.disabled()` means the
+axis is free (unconstrained); `locked()` pins it at zero and
+`limited(lo, hi)` constrains it to a range. Bullet's spring2 joint is used, so
+spring stiffness/damping are supported per axis. Bullet exposes only a total
+joint impulse, not per-axis impulses; `appliedImpulse()` returns that scalar
+(zero unless feedback is available/enabled).
 
-**持久化。** 通过 API 创建的约束会记录到按维度划分的 `ConstraintSavedData`（`crythst/constraints`）中。每条记录存储一个稳定的约束 UUID、来自 `StructureSavedData` 的稳定结构 UUID、启用标志以及完整的结构局部配置。加载时先恢复结构，再重建关节；结构已不存在的记录会被丢弃。没有 API 配置的原始后端关节不会被持久化。移除结构与移除物理体也会移除相关关节，因此不会有存活句柄指向已失效的物理体。
+**Persistence.** Constraints created through the API are captured in a
+per-dimension `ConstraintSavedData` (`crythst/constraints`). Each record stores
+a stable constraint UUID, the stable structure UUIDs from
+`StructureSavedData`, the enabled flag and the full structure-local
+configuration. On load, structures are restored first, then joints are
+recreated; records whose structures no longer exist are dropped. Raw backend
+joints without an API configuration are not persisted. Structure removal and
+body removal also remove the involved joints, so no live handle points at a
+dead body.
 
-**限制。** Bullet 只报告总的应用关节冲量，不报告每轴分量。旋转顺序固定为 XYZ。在不关闭物理体的情况下重建方块索引（`PhysicsStructure.reindex`）会按物理体 id 保留现有关节；如果质心发生移动，物理体局部锚点不会被自动重写，因此当精确重锚定很重要时，请移除并重新创建关节。
+**Limitations.** Bullet reports only the total applied joint impulse, not
+per-axis components. The rotation order is fixed to XYZ. Re-indexing blocks
+without closing the body (`PhysicsStructure.reindex`) keeps existing joints by
+body id; if the centre of mass moves, body-local anchors are not automatically
+rewritten, so remove and recreate the joint when exact re-anchoring matters.
 
-### 松散箱体（`physics/box`）
+### Loose boxes (`physics/box`)
 
 ```java
 StructureBoxObject crate = pipeline.createBox(
@@ -139,9 +189,13 @@ StructureBoxObject found = pipeline.box(bodyId);
 crate.remove();
 ```
 
-`StructureBoxDef` 描述半尺寸、姿态、物理体类型、可选质量、材质、过滤器、阻尼与 CCD。箱体是普通的松散刚体：没有体素网格，没有辅助方块 level，物理体原点即箱体中心。`pipeline.physicsWorld()` 是该辅助工具使用的底层逃生口；不要通过它调用 `step`/`advance`。
+A `StructureBoxDef` describes half extents, pose, body type, optional mass,
+material, filter, damping and CCD. Boxes are ordinary loose rigid bodies: no
+voxel grid, no auxiliary block level, and the body origin is the box centre.
+`pipeline.physicsWorld()` is the low-level escape hatch used by this helper;
+do not call `step`/`advance` through it.
 
-### 绳索（`physics/rope`）
+### Ropes (`physics/rope`)
 
 ```java
 StructureRope rope = StructureRope.between(pipeline,
@@ -153,17 +207,27 @@ StructureRope tether = StructureRope.toWorld(pipeline,
 rope.close();
 ```
 
-`StructureRope` 是一种极简的原生冲量绳索，由公开的物理子步前事件驱动。当两端距离大于 `length()` 时，它在两个锚点处施加大小相等、方向相反的冲量，并可配置 `stiffness`（`N/m`）、`damping`（`N·s/m`）和 `maxTension`（`N`）。它暴露 `endpointA()`、`endpointB()`、`isTaut()`、`tension()` 和 `isValid()`。它**不是**求解器约束：在负载下会拉伸，依赖子步长度，并且没有碰撞/自碰撞。当需要完全刚性的连接时，请使用点约束。关闭绳索会移除其监听器，并且当某一端点结构消失时它也会自行关闭。
+`StructureRope` is a minimal, native impulse rope driven by the public
+pre-physics-substep event. It applies equal/opposite impulses at the two anchor
+points while the endpoints are farther apart than `length()`, with configurable
+`stiffness` (`N/m`), `damping` (`N·s/m`) and `maxTension` (`N`). It exposes
+`endpointA()`, `endpointB()`, `isTaut()`, `tension()` and `isValid()`. It is
+**not** a solver constraint: it can stretch under load, depends on substep
+length, and has no collision/self-collision. Use a point constraint when a
+perfectly rigid link is required. Closing the rope removes its listener, and it
+also closes itself when an endpoint structure disappears.
 
 ---
 
-## 2. 方块钩子
+## 2. Block hooks
 
-方块既可以通过实现接口接入，也可以注册到 `StructureBlockHooks` 中。注册表是线程安全的（`ConcurrentHashMap` 加上一个不可变的写时复制方块实体列表）。
+A block can either implement an interface or be registered in
+`StructureBlockHooks`. The registry is thread-safe (`ConcurrentHashMap` plus an
+immutable copy-on-write block-entity list).
 
-### 钩子接口
+### Hook interfaces
 
-| 类型 | 方法 |
+| Type | Method |
 | --- | --- |
 | `BlockStructureCollisionShape` | `VoxelShape structureCollisionShape(BlockGetter level, BlockPos pos, BlockState state)` |
 | `BlockStructureCustomCenterOfMass` | `Vector3dc structureCenterOfMass(BlockGetter level, BlockPos pos, BlockState state)` |
@@ -172,9 +236,11 @@ rope.close();
 | `BlockStructureBlockChangeListener` | `onStructureBlockChanged(StructureBlockChange)` |
 | `BlockStructurePhysicsProperties` | `BlockPhysicsProfile structurePhysics(BlockGetter level, BlockPos pos, BlockState state)` |
 
-当体积没有实时 level（例如已恢复的结构）时，`BlockGetter` 与 `BlockPos` 可能以 `null` / 结构局部坐标的形式传入。实现必须能够容忍这种情况。
+`BlockGetter` and `BlockPos` may be passed as `null` / structure-local
+coordinates when the volume has no live level (for example a restored
+structure). Implementations must tolerate that.
 
-### 注册与优先级
+### Registration and precedence
 
 ```java
 StructureBlockHooks.registerCollisionShape(Blocks.OAK_SLAB, (level, pos, state) -> ...);
@@ -195,18 +261,25 @@ StructureBlockHooks.register(MY_BLOCK, BlockStructureHooks.builder()
 StructureBlockHooks.registerCenterOfMass(BlockEntityTypes.CHEST, ...);
 ```
 
-查找优先级（从高到低）：
+Lookup precedence (highest first):
 
-1. 显式的 `Block` 注册；
-2. 显式的 `BlockEntityType` 注册，且其 `isValid(state)` 匹配，按注册顺序；
-3. 方块类所实现的接口；
-4. 原版行为（完整体素立方体、数据包质量、几何中心）。
+1. explicit `Block` registration;
+2. explicit `BlockEntityType` registration whose `isValid(state)` matches, in
+   registration order;
+3. interfaces implemented by the block class;
+4. vanilla behaviour (full voxel cube, data-pack mass, geometric centre).
 
-在碰撞几何体内，动态碰撞体优先于 VoxelShape 钩子。`BlockStructurePhysicsProperties` 在数据驱动的 `BlockPhysicsRegistry` **之后**应用，因此它与 `data/crythst/block_physics.json` 组合，而不是替换它。返回 `null` 可保留数据包的结果。
+Within collision geometry, a dynamic collider wins over a VoxelShape hook.
+`BlockStructurePhysicsProperties` is applied **after** the data-driven
+`BlockPhysicsRegistry`, so it composes with
+`data/crythst/block_physics.json` instead of replacing it. Return `null` to keep
+the data-pack result.
 
-### 升力与螺旋桨 actor
+### Lift and propeller actors
 
-`BlockStructureLiftProvider` 是 `BlockEntityStructureActor` 的特化形式。在方块实体上实现它，就足以在每个固定子步排队施加一次升力；发现与故障隔离沿用正常的 actor 路径。
+`BlockStructureLiftProvider` is a specialized `BlockEntityStructureActor`.
+Implementing it on a block entity is enough to queue a lift force once per fixed
+substep; discovery and failure isolation use the normal actor path.
 
 ```java
 public final class ThrusterBlockEntity extends BlockEntity
@@ -218,29 +291,48 @@ public final class ThrusterBlockEntity extends BlockEntity
 }
 ```
 
-默认在质心处施加力，并使用 `BlockStructureLiftProvider.DEFAULT_LIFT_GROUP`。可重写 `applicationPoint` 以使用偏心锚点，重写 `forceGroup` 以使用专用的调试分组。
+The default applies the force at the centre of mass and uses
+`BlockStructureLiftProvider.DEFAULT_LIFT_GROUP`. Override `applicationPoint` for
+an off-centre anchor and `forceGroup` for a dedicated debug group.
 
-`BlockStructurePropeller` 是螺旋桨式的特化：实现 `thrustNewtons(context)` 与 `thrustAxisLocal()`。默认升力会通过子步姿态旋转局部轴，并以牛顿为单位返回 `axis * thrust`。这两个钩子都不会新增发现机制：方块实体仍必须位于辅助 ticking level 中，并且在更改 actor 实现后必须刷新结构的 actor 缓存。
+`BlockStructurePropeller` is the propeller-style specialization: implement
+`thrustNewtons(context)` and `thrustAxisLocal()`. The default lift rotates the
+local axis through the substep pose and returns `axis * thrust` in newtons.
+Neither hook adds a new discovery mechanism: the block entity must still be in
+the auxiliary ticking level, and the structure's actor cache must be refreshed
+after changing actor implementations.
 
-### 实际接入点
+### What is actually wired
 
-| 钩子 | 接入位置 | 效果 |
+| Hook | Wired into | Effect |
 | --- | --- | --- |
-| 碰撞形状 / 动态碰撞体 | `VoxelColliderBuilder`，经由 `VoxelColliderHooks` | 分数部分成为 Bullet 复合形状的子形状，并计入质量/惯性 |
-| 自定义质心 | `VoxelColliderBuilder` | 偏移结构的加权质心与惯性；除非存在形状钩子，否则方块仍按完整立方体碰撞 |
-| 物理属性 | `VoxelColliderBuilder` 的 cell 质量/材质 | 在数据包之后覆盖结构质量与表面材质 |
-| 装配监听器 | `LevelPhysics.createStructure` | 在物理体构建之前与插入之后调用，当方块存在时每个结构调用一次 |
-| 方块变更监听器 | `PhysicsStructure.reindex` | 与惰性捕获的状态快照做 diff；仅适用于暴露方块状态的体积 |
+| collision shape / dynamic collider | `VoxelColliderBuilder` through `VoxelColliderHooks` | fractional parts become Bullet compound-shape children and contribute to mass/inertia |
+| custom centre of mass | `VoxelColliderBuilder` | shifts the structure's weighted centre and inertia; block still collides as a full cube unless a shape hook is present |
+| physics properties | `VoxelColliderBuilder` cell mass/material | overrides structure mass and surface material after the data pack |
+| assembly listener | `LevelPhysics.createStructure` | before body construction and after insertion, once per structure when the block is present |
+| block-change listener | `PhysicsStructure.reindex` | diffed against a lazily captured state snapshot; only volumes that expose block states |
 
-自定义分数部分是 Bullet 形状与质量的一部分，但**不会**加入 `VoxelColliderData.boxes()`；它们位于 `customParts()` 中。实体与玩家移动、客户端预测器、骑乘支持以及诊断检查器都会同时使用这两个列表，因此台阶、楼梯和栅栏的碰撞精确无误。自定义质心方块则保留其位于 `boxes()` 中的立方体。
+Custom fractional parts are part of the Bullet shape and mass but are **not**
+added to `VoxelColliderData.boxes()`; they live in `customParts()`. Entity and
+player movement, the client predictor, riding support and the diagnostic
+inspector consume both lists, so slabs, stairs and fences collide exactly.
+Custom-centre-of-mass blocks keep their cube in `boxes()`.
 
-当方块未注册显式的形状/动态碰撞体钩子时，碰撞体适配器会回退到 `BlockState` 的原版碰撞形状。完整立方体仍返回 `null` 并保留贪心合并箱体的快速路径；空形状返回空的部件列表（质量仍然保留）；部分形状则成为精确的 `VoxelCellPart`。`StatefulVoxelVolume` 直接提供状态，而通过 `StructureBlockStates` 编写的 `MutableVoxelVolume` 状态会在 `PhysicsStructure.reindex` 重建碰撞体时使用。
+When a block registers no explicit shape/dynamic-collider hook, the collider
+adapter falls back to the `BlockState`'s vanilla collision shape. A full cube
+still returns `null` and keeps the greedy merged-box fast path; an empty shape
+returns an empty part list (mass remains); a partial shape becomes exact
+`VoxelCellPart`s. `StatefulVoxelVolume` supplies states directly, while
+`MutableVoxelVolume` states authored through
+`StructureBlockStates` are used when `PhysicsStructure.reindex` rebuilds the
+collider.
 
 ---
 
-## 3. 实体工具
+## 3. Entity utilities
 
-`api/entity/EntityStructureUtil`。所有结构读取方法都需要 `ServerLevel`；在客户端上它们返回 `null`、零或 `false`。
+`api/entity/EntityStructureUtil`. All structure-reading methods require a
+`ServerLevel`; on a client they return `null`, zero or `false`.
 
 ```java
 PhysicsStructure structure = EntityStructureUtil.getContaining(level, entity);
@@ -259,41 +351,59 @@ EntityStructureUtil.popEntityLocal(structure, entity);        // applies current
 EntityStructureUtil.projectOutOfStructure(structure, entity); // rewrites current state in place
 ```
 
-- `getContaining` 会同时检查结构 OBB **和**实心体素，因此中空的拐角不算在内部。
-- `getVelocity` 查找包含该点的结构，并返回物质点速度 `v + ω × r`，单位为 m/s。`getVelocityAtPoint` 跳过查找，即使点刚好在实心体积之外也能工作。
-- `distanceSquaredWithStructures` 在两个点都解析到同一结构时，会在该结构局部坐标系中比较它们；否则它就完全等同于 `Vec3#distanceToSqr`。刚性姿态保持距离不变，因此这明确的是坐标系，而不是改变数值。
-- `getEyePositionInterpolated` 将 `xo/yo/zo` 线性插值到当前位置，并加上眼睛高度。它是通用端（common-side）方法，**不会**应用客户端结构渲染姿态。
-- `pushEntityLocal` 将位置、视线方向和速度（换算为 m/s）存到结构坐标系中。push 时不会发生任何移动。帧是按实体划分的弱引用栈。
-- `popEntityLocal` 弹出最后一帧，应用当前姿态与结构的物质速度，将 m/s 转换回 m/tick，并对实体进行吸附。若没有已压入的帧，则返回 `false`。
-- `projectOutOfStructure` 是对应的正向操作：它将实体当前的位置/旋转/速度视为结构局部值，在世界空间中重写它们，且不消耗缓存帧，也不叠加结构速度。
-- 可选的 `anchor` 是一个未旋转的米偏移：在逆变换之前加上，在正变换之后减去。
-- 当外部代码传送或移除实体时，请使用 `clearLocalFrames(entity)`。
+- `getContaining` checks the structure OBB **and** the solid voxel, so hollow
+  corners do not count as inside.
+- `getVelocity` looks up the containing structure and returns the material point
+  velocity `v + ω × r` in m/s. `getVelocityAtPoint` skips the lookup and works
+  even just outside the solid volume.
+- `distanceSquaredWithStructures` compares two points in the same structure-local
+  frame when both resolve to that structure; otherwise it is exactly
+  `Vec3#distanceToSqr`. A rigid pose preserves distance, so this makes the frame
+  explicit rather than changing the numeric value.
+- `getEyePositionInterpolated` lerps `xo/yo/zo` to the current position and adds
+  the eye height. It is common-side and does **not** apply a client structure
+  render pose.
+- `pushEntityLocal` stores position, look direction and velocity (converted to
+  m/s) in the structure frame. Nothing moves at push time. Frames are a weak
+  per-entity stack.
+- `popEntityLocal` consumes the last frame, applies the current pose and the
+  structure's material velocity, converts m/s back to m/tick and snaps the
+  entity. It returns `false` when no frame was pushed.
+- `projectOutOfStructure` is the forward counterpart: it treats the entity's
+  current position/rotation/velocity as structure-local, rewrites them in world
+  space and does not consume a cached frame or add structure velocity.
+- The optional `anchor` is an unrotated metre offset added before the inverse
+  transform and subtracted after the forward transform.
+- Use `clearLocalFrames(entity)` when external code teleports or removes the
+  entity.
 
 ---
 
-## 4. 结构容器、观察者与事件
+## 4. Structure containers, observers and events
 
 ### `sublevel/StructureContainer`
 
-某一 level 上所附结构的只读视图。
+Read-only view of the structures attached to one level.
 
-| 方法 | 含义 |
+| Method | Meaning |
 | --- | --- |
-| `level()` | 该容器所属的 level |
-| `structures()` | 不可变的 `List<PhysicsStructure>` 快照 |
-| `byId(long)` | 具有该物理体 id 的结构，或 `null` |
-| `byName(String)` | 十进制物理体 id 或匹配的物理体用户数据标签，或 `null` |
-| `containing(Vec3)` | 其实心体积包含该世界坐标点的结构 |
-| `intersecting(Aabb)` | 世界 AABB 与之重叠的结构 |
-| `size()` / `isEmpty()` | 计数 |
-| `StructureContainer.getContainer(Level)` | 服务端或客户端容器，或 `null` |
-| `StructureContainer.getContainer(ServerLevel)` | 服务端容器，或 `null` |
+| `level()` | level this container belongs to |
+| `structures()` | immutable `List<PhysicsStructure>` snapshot |
+| `byId(long)` | structure with that body id, or `null` |
+| `byName(String)` | decimal body id or matching body user-data label, or `null` |
+| `containing(Vec3)` | structure whose solid volume contains a world point |
+| `intersecting(Aabb)` | structures whose world AABB overlaps |
+| `size()` / `isEmpty()` | counts |
+| `StructureContainer.getContainer(Level)` | server or client container, or `null` |
+| `StructureContainer.getContainer(ServerLevel)` | server container, or `null` |
 
-`byName` 只是一种便利方法，并非持久化的命名系统：结构没有专用名称字段，因此非数字标签只有在物理体用户数据的字符串形式匹配时才会解析成功。
+`byName` is a convenience, not a persistent naming system: structures do not
+have a dedicated name field, so a non-numeric label resolves only when the
+body user data's string form matches.
 
 ### `sublevel/ServerStructureContainer`
 
-权威的服务端容器，额外提供生命周期操作与观察者：
+The authoritative server container adds lifecycle operations and observers:
 
 ```java
 ServerStructureContainer container = CrythstApi.container(serverLevel);
@@ -303,7 +413,10 @@ List<PhysicsStructure> afterRefresh = container.refreshStructure(structure);
 container.addObserver(observer);
 ```
 
-观察者的 diff 通过在每个服务端 tick 轮询一次权威结构列表来完成，此外还会在通过容器自身的 create/remove/refresh 方法调用后立即执行。发生拆分时，会报告原结构的移除以及新物理体的添加。
+Observers are diffed by polling the authoritative structure list once per
+server tick, plus immediately after calls made through the container's own
+create/remove/refresh methods. A split reports the original removal and the new
+bodies' additions.
 
 ### `sublevel/StructureObserver`
 
@@ -313,7 +426,8 @@ onStructureRemoved(PhysicsStructure structure);
 onStructureRefreshed(PhysicsStructure structure);
 ```
 
-`onStructureRefreshed` 仅在显式容器刷新后同一物理体仍然存活时运行；拆分会被报告为移除/添加。
+`onStructureRefreshed` runs only when an explicit container refresh left the
+same body alive; a split is reported as remove/add.
 
 ### `sublevel/StructureContainerEvents`
 
@@ -323,11 +437,14 @@ AutoCloseable observers = StructureContainerEvents.registerObserver(observer);
 StructureContainerEvents.clear();
 ```
 
-`registerContainerReady` 在每个新的服务端物理世界创建时触发一次。`registerObserver` 会附加到所有现存以及未来的服务端容器上。所有回调都在服务端线程上运行。该总线与 `CrythstEvents` 相互独立，因为它暴露的是实际容器，而不仅仅是 tick 前/后事件。
+`registerContainerReady` fires once per new server physics world.
+`registerObserver` attaches to every existing and future server container. All
+callbacks run on the server thread. This bus is separate from `CrythstEvents`
+because it exposes the actual container rather than only the pre/post tick.
 
 ### `sublevel/StructureArgumentType`
 
-用于结构引用的 Brigadier 参数：
+Brigadier argument for a structure reference:
 
 ```java
 .then(Commands.argument("structure", StructureArgumentType.structure())
@@ -338,11 +455,14 @@ StructureContainerEvents.clear();
         }))
 ```
 
-接受的格式：十进制物理体 id（`42`）、十六进制 id（`0x2a` 或 `#42`），或名称/标签（`ship`、`name:ship`）。解析会产生一个 `Selector`；命令主体通过命令源的容器解析它。
+Accepted forms: decimal body id (`42`), hex id (`0x2a` or `#42`), or a
+name/label (`ship`, `name:ship`). Parsing produces a `Selector`; the command body
+resolves it through the command source's container.
 
-### 客户端容器限制
+### Client container limitation
 
-`ClientStructureContainer` 可通过 `CrythstApi.container(clientLevel)` / `StructureContainer.getContainer(level)` 访问：
+`ClientStructureContainer` is reachable through
+`CrythstApi.container(clientLevel)` / `StructureContainer.getContainer(level)`:
 
 ```java
 public List<PhysicsStructure> structures();              // integrated client only
@@ -352,11 +472,20 @@ public int snapshotCount();
 public boolean networkIsEmpty();
 ```
 
-在多人游戏中，`structures()` 为空。请使用 `snapshots()`、`snapshot(id)` 或下面的客户端渲染视图；网络容器刻意返回不可变快照，而不是 `PhysicsStructure` 对象。由于默认的 `byId` / `containing` 方法使用 `structures()`，它们在客户端上无法解析网络快照。`ClientStructureContainer` 新增了快照原生的查询 `snapshotContaining(Vec3)` 和 `snapshotsIntersecting(Aabb)`；它们使用不可变的姿态/cell 数据，绝不会读取原生物理体。
+In multiplayer, `structures()` is empty. Use `snapshots()`, `snapshot(id)` or
+the client render views below; the network container deliberately returns
+immutable snapshots, not `PhysicsStructure` objects. Because the default
+`byId` / `containing` methods use `structures()`, they do not resolve network
+snapshots on a client. `ClientStructureContainer` adds the snapshot-native
+queries `snapshotContaining(Vec3)` and `snapshotsIntersecting(Aabb)`; they use
+the immutable pose/cell data and never read a native body.
 
-### 加载票据（`sublevel/ticket`）
+### Loading tickets (`sublevel/ticket`)
 
-Crythst 会让每个存活结构的辅助 ticking 区域保持加载。`StructureLoadingTicket` 还会额外固定结构世界 AABB 所覆盖的**宿主**区块，这在结构穿越可能被卸载的地形时非常有用：
+Crythst keeps the auxiliary ticking region of every live structure loaded. A
+`StructureLoadingTicket` additionally pins the **host** chunks covered by the
+structure's world AABB, which is useful while a structure crosses terrain that
+would otherwise be unloaded:
 
 ```java
 StructureLoadingTickets.StructureLoadingTicket ticket =
@@ -367,11 +496,19 @@ ticket.chunkCount();
 ticket.release();
 ```
 
-票据按区块跨句柄进行引用计数，因此相互独立的系统可以共享同一区域。`StructureLoadingTickets.refreshAll(level)`、`tickets(level)`、`tickets(level, bodyId)` 和 `releaseAll(level)` 覆盖了生命周期与诊断用途。票据属于运行时状态，不会被持久化；票据也不能保护结构免于被显式移除。`ServerStructureContainer.acquireLoadingTicket(...)` 是一个便捷封装。
+Tickets are reference-counted per chunk across handles, so independent systems
+can share a region. `StructureLoadingTickets.refreshAll(level)`,
+`tickets(level)`, `tickets(level, bodyId)` and `releaseAll(level)` cover
+lifecycle and diagnostics. Tickets are runtime state and are not persisted; a
+ticket does not protect a structure from explicit removal.
+`ServerStructureContainer.acquireLoadingTicket(...)` is a convenience wrapper.
 
-### 追踪点（`sublevel/tracking`）
+### Tracking points (`sublevel/tracking`)
 
-`StructureTrackingPoints` 存储命名的结构局部点，并附带保存时捕获的世界坐标。数据是普通的每 level `SavedData`，因此原版会随世界一同写入；即使物理体 id 不能跨存档保留，这些点也能在重新加载后继续存在。
+`StructureTrackingPoints` stores named structure-local points with the world
+position captured at save time. The data is a normal per-level `SavedData`, so
+vanilla writes it with the world; points survive reloads even though body ids
+do not.
 
 ```java
 StructureTrackingPoints points = CrythstApi.trackingPoints(serverLevel); // or container.trackingPoints()
@@ -390,11 +527,19 @@ points.remove(dock);
 points.clear();
 ```
 
-解析顺序为：当前物理体 id、可选的稳定结构标识（可用时从 `StructureSavedData` 捕获）、然后是包含所保存世界坐标的结构。`keepLoaded` 点会在 `refreshTickets()` 时重新获取票据，并在移除时释放票据。`StructureTrackingPoint` 具有普通的 NBT 编码（`toTag`/`fromTag`），`StructureTrackingPoints.writePoints/readPoints` 则用于工具与测试。
+Resolution order is current body id, optional stable structure identity
+(captured from `StructureSavedData` when available), then the structure
+containing the saved world position. `keepLoaded` points reacquire a ticket on
+`refreshTickets()` and release it on removal. `StructureTrackingPoint` has a
+plain NBT encoding (`toTag`/`fromTag`) and
+`StructureTrackingPoints.writePoints/readPoints` for tooling and tests.
 
-### 结构 level 视图
+### Structure level view
 
-`StructureLevelView`（通过 `container.view(bodyId)` 或 `CrythstApi.view(...)` 获取）是一个类 level 的读写接口，作用于单个结构的局部体素网格。它的 `BlockPos` 参数始终是结构局部坐标；辅助虚空区域的坐标被隐藏。
+`StructureLevelView` (obtained with `container.view(bodyId)` or
+`CrythstApi.view(...)`) is a level-like read/write surface over one structure's
+local voxel grid. Its `BlockPos` arguments are always structure-local; the
+auxiliary void region coordinates are hidden.
 
 ```java
 StructureLevelView view = container.view(bodyId);
@@ -421,17 +566,25 @@ boolean loaded = view.isChunkLoaded(localChunkX, localChunkZ);
 boolean pinned = view.isKeptLoaded();
 ```
 
-在服务端视图上，写入是权威操作，会重建碰撞体索引、刷新辅助区域并推进 `epoch()`。客户端视图为只读。实体是宿主世界实体：`addFreshEntity` 与 `getEntitiesInLocalBox` 不会创建实体容器，且对于旋转后的结构，实体查询是基于世界 AABB 的粗略超集。区块查询永远不会加载区块。`dimension`、游戏时间、随机源、声音与粒子辅助方法都会通过结构姿态进行投影。完整的 `Level` 外观（光照、tick 列表、寻路、跨边界邻接图）仍处于推迟状态。
+Writes are authoritative on server views, reindex the collider, refresh the
+auxiliary region and advance `epoch()`. Client views are read-only. Entities are
+host-world entities: `addFreshEntity` and `getEntitiesInLocalBox` do not create
+an entity container, and the entity query is a coarse world-AABB superset for
+rotated structures. Chunk queries never load a chunk. `dimension`, game time,
+random, sound and particle helpers project through the structure pose. A full
+`Level` facade (lighting, tick lists, pathfinding, cross-boundary neighbour
+graph) remains deferred.
 
 ---
 
-## 5. 客户端 API
+## 5. Client API
 
-`api/client` 中的所有类型都仅限客户端使用。不要在专用服务器上类加载它们。
+All types in `api/client` are client-only. Do not class-load them on a
+dedicated server.
 
-### 渲染视图
+### Render views
 
-`StructureRenderView` 是单个结构的只读、渲染线程安全视图：
+`StructureRenderView` is a read-only, render-thread-safe view of one structure:
 
 ```java
 List<StructureRenderView> all = StructureRenderView.all();       // current partial tick
@@ -446,11 +599,19 @@ Transform3d current = one.currentPose();
 Vector3d velocity = one.velocityAt(worldPoint);
 ```
 
-`StructureRenderView.Source` 为 `INTEGRATED_CLIENT` 或 `NETWORK`。当 id 相同时，存活的集成客户端物理体优先于网络快照。`StructureRenderData` 是不可变记录实现；其 `worldBounds(bounds, pose, blockScale)` 辅助方法计算与选择及渲染所用相同的世界 AABB。
+`StructureRenderView.Source` is `INTEGRATED_CLIENT` or `NETWORK`. A live
+integrated-client body wins over a network snapshot with the same id.
+`StructureRenderData` is the immutable record implementation; its
+`worldBounds(bounds, pose, blockScale)` helper computes the same world AABB used
+by selection and rendering.
 
-`StructureRenderPose` 暴露采样姿态、两个时间线端点以及发布间隔。`linearVelocity()`、`angularVelocity()` 和 `velocityAt(point)` 是渲染时间线上的有限差分，单位为 m/s 与 rad/s。它们在渲染线程上是安全的，并且适用于网络结构；物理代码仍应使用权威物理体速度。
+`StructureRenderPose` exposes the sampled pose, both timeline endpoints and the
+publish interval. `linearVelocity()`, `angularVelocity()` and
+`velocityAt(point)` are finite differences over the render timeline in m/s and
+rad/s. They are safe on the render thread and work for network structures;
+physics code should still use the authoritative body velocity.
 
-### 姿态提供器
+### Pose providers
 
 ```java
 AutoCloseable handle = StructurePoseProvider.register((bodyId, partialTick, frameNanos) -> {
@@ -459,11 +620,16 @@ AutoCloseable handle = StructurePoseProvider.register((bodyId, partialTick, fram
 });
 ```
 
-提供器按注册的逆序查询（最新者优先）。返回 `null` 会落到下一个提供器，最后落到内置的带时间戳时间线采样器。默认采样器忽略 `partialTick`，并使用与普通渲染相同的一 tick 延迟 `PoseTimeline`；需要不同时钟的提供器（例如 Create 渲染器）可以使用它。
+Providers are queried in reverse registration order (newest wins). Returning
+`null` falls through to the next provider and then to the built-in timestamped
+timeline sampler. The default sampler ignores `partialTick` and uses the same
+one-tick-delayed `PoseTimeline` as normal rendering; a provider that needs a
+different clock (for example a Create renderer) may use it.
 
-### 裁剪与拾取扩展
+### Clip and pick extensions
 
-`StructureClipExtension` 暴露与 `ClientLevel.clip` 相同的合并原版 + 结构裁剪：
+`StructureClipExtension` exposes the same merged vanilla + structure clip used
+by `ClientLevel.clip`:
 
 ```java
 BlockHitResult hit = StructureClipExtension.clip(clientLevel, clipContext);
@@ -475,11 +641,17 @@ try (AutoCloseable ignored = StructureClipExtension.ignoreAll()) {
 }
 ```
 
-忽略项是线程局部且可嵌套的。真实方块始终具有更高优先级。`StructurePickExtension.current()` 返回已安装到 `Minecraft.hitResult` 中的 `StructureBlockHitResult`；`raycast(reach)` 使用重力修正后的视线向量执行仅针对结构的射线检测。正常拾取时优先使用 `current()`，以免命中结果被以不同量化方式重新做射线检测。忽略项只影响后续的裁剪/射线检测，不影响已经产生的命中对象。
+Ignores are thread-local and nestable. Real blocks always keep precedence.
+`StructurePickExtension.current()` returns the `StructureBlockHitResult` already
+installed in `Minecraft.hitResult`; `raycast(reach)` performs a structure-only
+raycast with the gravity-adjusted look vector. Prefer `current()` for normal
+picking so the hit is not re-raycast with a different quantisation. Ignores
+affect subsequent clips/raycasts, not a hit object that was already produced.
 
-### 客户端追踪与继承速度
+### Client tracking and inherited velocity
 
-`EntityStructureTracking` 为摄像机、音乐、渲染或骑乘效果提供客户端线程的追踪结构与物质速度：
+`EntityStructureTracking` provides a client-thread tracking structure and
+material velocity for camera, music, rendering or riding effects:
 
 ```java
 StructureRenderView tracking = EntityStructureTracking.getTrackingStructure(entity);
@@ -490,17 +662,24 @@ EntityStructureTracking.track(entity, bodyId);
 EntityStructureTracking.clear(entity);
 ```
 
-当最近一次客户端碰撞追踪足够新且在几何上与实体重叠时，回退逻辑会使用它，否则使用最近的渲染 AABB。继承速度是带时间戳渲染姿态对的有限差分，包含角速度项；它绝不会读取原生物理体。
+The fallback uses the most recent client collision trace when it is recent and
+geometrically overlaps the entity, then the nearest render AABB. Inherited
+velocity is a finite difference of the timestamped render pose pair, including
+the angular term; it never reads a native body.
 
 ---
 
-## 6. 装配与拆解
+## 6. Assembly and disassembly
 
-所有装配操作都仅限服务端线程，并且操作的是**世界空间**中的方块。这不是 Sable 的地块/子层级装配：Crythst 结构没有遥远的地块，也没有第二套方块网格。架构差异见 [`API_GAP_ANALYSIS.md`](https://github.com/Crythst/Crythst-lib/blob/main/API_GAP_ANALYSIS.md)。
+All assembly operations are server-thread only and operate on **world-space**
+blocks. This is not Sable's plot/sub-level assembly: a Crythst structure has no
+distant plot or second block grid. See
+[`API_GAP_ANALYSIS.md`](https://github.com/Crythst/Crythst-lib/blob/main/API_GAP_ANALYSIS.md) for the architectural
+difference.
 
-### 收集
+### Gathering
 
-`assembly/StructureGather` 查找连通的方块区域：
+`assembly/StructureGather` finds a connected block region:
 
 ```java
 StructureGather.GatherResult result = StructureGather.gatherConnectedBlocks(
@@ -511,14 +690,16 @@ if (result.success()) {
 }
 ```
 
-- 连通性为 **26 邻域**；对角与垂直对角相连。
-- 空气、流体以及没有碰撞形状的方块会被跳过，并且不会传播洪水填充。
-- `frontierFilter` 是额外的否决条件（领地/保护检查）。
-- 结果是确定性的（先 `x`，再 `y`，再 `z`）。
-- `Status` 为 `OK`、`NO_BLOCKS` 或 `TOO_MANY`。`TOO_MANY` 会携带前 `limit` 个位置用于诊断，但不得用于装配。
-- `MAX_BLOCKS` 为 `1_000_000`。
+- Connectivity is **26-neighbour**; diagonals and vertical diagonals connect.
+- Air, fluids and blocks without a collision shape are skipped and do not
+  propagate the flood fill.
+- `frontierFilter` is an additional veto (claim/protection checks).
+- Results are deterministic (`x`, then `y`, then `z`).
+- `Status` is `OK`, `NO_BLOCKS` or `TOO_MANY`. `TOO_MANY` carries the first
+  `limit` positions for diagnostics but must not be assembled.
+- `MAX_BLOCKS` is `1_000_000`.
 
-### 装配
+### Assemble
 
 ```java
 PhysicsStructure structure = StructureAssembly.assemble(
@@ -530,17 +711,26 @@ PhysicsStructure structure = StructureAssembly.assemble(
                 .withRemoveFromWorld(true));
 ```
 
-`AssemblyOptions` 默认值：单位姿态、`DYNAMIC`、默认材质、`massScale = 1`、`blockScale = 1`、移除源方块、复制方块实体、保留实体。锚点是世界方块角点；使用默认选项时，捕获的最小方块保持其原始位置。`pose` 相对于锚点（`anchor + posePosition + rotation * (capturedMin - anchor)`）。
+`AssemblyOptions` defaults: identity pose, `DYNAMIC`, default material,
+`massScale = 1`, `blockScale = 1`, remove source blocks, copy block entities,
+keep entities. The anchor is a world block corner; with default options the
+captured minimum block stays at its original position. `pose` is relative to
+the anchor (`anchor + posePosition + rotation * (capturedMin - anchor)`).
 
-安全约定：
+Safety contract:
 
-- 在体积与刚体存在之前，不会修改世界。
-- 如果体积/物理体创建或后续移除失败，被移除的方块会被恢复，物理体会被关闭。
-- 移除使用更新抑制标志，而不是 `destroyBlock`，因此装配不会掉落物品。
-- 方块实体 NBT 会在移除前捕获，并在辅助 ticking level 启用时重新附加到那里。
-- 实体**绝不会**被转移进结构。`keepEntities` 仅用于记录意图；Crythst 结构没有实体容器。实体会留在世界中。
+- The world is not modified until the volume and rigid body exist.
+- If volume/body creation or later removal fails, removed blocks are restored
+  and the body is closed.
+- Removal uses update-suppression flags, not `destroyBlock`, so assembly does
+  not drop items.
+- Block-entity NBT is captured before removal and reattached to the auxiliary
+  ticking level when that level is enabled.
+- Entities are **never** transferred into a structure. `keepEntities` only
+  documents intent; Crythst structures have no entity container. Entities are
+  left in the world.
 
-### 拆解
+### Disassemble
 
 ```java
 StructureAssembly.disassemble(serverLevel, structure,
@@ -550,9 +740,13 @@ StructureAssembly.disassemble(serverLevel, structure,
                 .withDrops(false));
 ```
 
-`DisassembleOptions` 默认值：移除结构 `true`、恢复方块实体 `true`、掉落无法放置的方块 `false`、抑制邻居更新 `true`。体素坐标不做偏移；当前结构姿态与 `blockScale` 会将它们映射回世界方块。位于建筑高度之外或已被不可替换方块占据的目标位置会被跳过；可选地掉落一个物品。
+`DisassembleOptions` defaults: remove structure `true`, restore block entities
+`true`, drop blocks that do not fit `false`, suppress neighbour updates `true`.
+Voxel coordinates are unshifted; the current structure pose and `blockScale`
+map them back to world blocks. Destinations outside the build height or occupied
+by a non-replaceable block are skipped; optionally an item is dropped.
 
-`AssemblyTransform` 直接暴露相同的映射：
+`AssemblyTransform` exposes the same mapping directly:
 
 ```java
 AssemblyTransform transform = new AssemblyTransform(structure.pose(), structure.blockScale());
@@ -562,16 +756,24 @@ Vector3d voxel = transform.worldToVoxel(worldPoint);
 BlockPos voxelBlock = transform.worldBlockToVoxel(worldBlock);
 ```
 
-### 装配限制
+### Assembly limitations
 
-- **基于世界空间，而非地块。** 没有地块场分配、地块区块持有者或第二个 `Level` 视图。期望通过 `SubLevel` 访问方块的 Create Aeronautics 代码必须移植。
-- **不转移实体。** 乘客、拴绳、座位和装置实体不会被移动进结构。
-- **被装配/替换的方块是真实的世界编辑。** 其他模组、光照、邻居和方块实体看到的是普通的世界变更。
-- **拆解可能跳过拥挤的目标位置。** 无法放置的方块只有在启用 `dropBlocksThatDoNotFit` 时才会掉落。否则它们不会被放置；如果 `removeStructure` 同时为 true，这些被跳过的方块就会丢失。当需要保留每个方块时，请启用掉落或拆解到空旷区域。
+- **World-space, not plot-based.** No plot-yard allocation, plot chunk holders,
+  or second `Level` view. Create Aeronautics code that expects `SubLevel` block
+  access must be ported.
+- **No entity transfer.** Passengers, leads, seats and contraption entities are
+  not moved into the structure.
+- **Assembled/replaced blocks are real world edits.** Other mods, lighting,
+  neighbours and block entities see ordinary world changes.
+- **Disassembly can skip crowded destinations.** Blocks that do not fit are
+  dropped only if `dropBlocksThatDoNotFit` is enabled. Otherwise they are not
+  placed; if `removeStructure` is also true, those skipped blocks are lost.
+  Disassemble with drops enabled or into a clear area when preserving every
+  block matters.
 
 ---
 
-## 7. 方块实体 actor 与力分组
+## 7. Block-entity actors and force groups
 
 ### `block/BlockEntityStructureActor`
 
@@ -587,32 +789,47 @@ public final class MyBlockEntity extends BlockEntity
 }
 ```
 
-actor 会在每个固定物理子步中、积分之前立即被调用，运行于服务端线程。请使用提供的子步时间；每个服务端 tick 可能有零个、一个或多个子步。允许通过 `context.body()` 直接改变速度，并且会在同一子步中生效。
+Actors are invoked once per fixed physics substep, immediately before
+integration, on the server thread. Use the supplied substep time; there may be
+zero, one or several substeps per server tick. Direct velocity changes through
+`context.body()` are allowed and take effect in the same substep.
 
-发现要求方块实体存在于**辅助 ticking level** 中。如果 `subLevelEnabled` 为 false 或虚空 level 无法创建，则不会运行任何 actor。actor 列表按结构缓存，并在结构创建、刷新/重建索引、持久化恢复和移除后重建。若在存活的方块实体上新增 actor 实现却没有重新创建或刷新结构，则不会被发现；在更改 actor 后请调用刷新路径。
+Discovery requires the block entity to be present in the **auxiliary ticking
+level**. If `subLevelEnabled` is false or the void level could not be created,
+no actors run. The actor list is cached per structure and rebuilt after
+structure creation, refresh/reindex, persistence restore and removal. Adding a
+new actor implementation to a live block entity without recreating or
+refreshing the structure is not discovered; call the refresh path after changing
+actors.
 
 ### `block/StructurePhysicsContext`
 
-| 方法 | 含义 |
+| Method | Meaning |
 | --- | --- |
-| `structure()` | 存活的 `PhysicsStructure` |
-| `level()` | 真实的宿主 `ServerLevel`，而非辅助 level |
-| `structurePose()` | 该子步中不可变的结构原点姿态 |
-| `body()` | 在回调期间有效的 `RigidBodyHandle` |
-| `massData()` | 该子步的质量/惯性 |
-| `bodyId()` | 数字物理体 id |
-| `centerOfMassWorld()` | 只读的世界空间质心 |
-| `forceGroup(ForceGroup)` | 按结构划分的累加器 |
+| `structure()` | live `PhysicsStructure` |
+| `level()` | real host `ServerLevel`, not the auxiliary level |
+| `structurePose()` | immutable structure-origin pose for this substep |
+| `body()` | `RigidBodyHandle` valid for the callback |
+| `massData()` | mass/inertia for this substep |
+| `bodyId()` | numeric body id |
+| `centerOfMassWorld()` | read-only world-space COM |
+| `forceGroup(ForceGroup)` | per-structure accumulator |
 
-上下文与力分组都是临时的：不要跨子步缓存它们。方块实体自身的 `getBlockPos()` 是辅助 level 中的位置；对于真实 level，请通过 `structurePose()` 映射结构局部坐标。
+The context and force groups are ephemeral: do not cache them across substeps.
+The block entity's own `getBlockPos()` is a position in the auxiliary level;
+map structure-local coordinates through `structurePose()` for the real level.
 
 ### `physics/force/ForceGroup`
 
-不可变的分组/显示元数据：`label`（`Component`）、可选的 `description`、打包的 `0xRRGGBB` `color`，以及 `debug`/`defaultDisplayed`。分组按 record 相等性比较，因此请在方块实体的生命周期内使用稳定实例或相等的值。调试渲染仅供参考；Crythst 目前不会渲染力分组面板。
+Immutable grouping/display metadata: `label` (`Component`), optional
+`description`, packed `0xRRGGBB` `color`, and `debug`/`defaultDisplayed`.
+Groups are compared by record equality, so use a stable instance or equal value
+for the lifetime of the block entity. Debug rendering is advisory only; Crythst
+does not currently render a force-group panel.
 
 ### `physics/force/QueuedForceGroup`
 
-按结构、按子步的可变累加器：
+Mutable per-structure, per-substep accumulator:
 
 ```java
 void applyPointForce(Vector3dc worldPoint, Vector3dc forceNewtons);
@@ -621,11 +838,15 @@ Vector3d accumulatedForce(Vector3d dest);
 Vector3d accumulatedTorque(Vector3d dest);
 ```
 
-单位是牛顿与 `N·m`；施力点是世界空间中的米。Crythst 会在子步结束时将总量转换为冲量：`N·s = N * dt`、`N·m·s = N·m * dt`，然后应用一对线性/角冲量。请勿自行乘以时间步，也不要保留该累加器。
+Units are newtons and `N·m`; application points are world-space metres.
+Crythst converts the totals to impulses at the end of the substep:
+`N·s = N * dt`, `N·m·s = N·m * dt`, then applies one linear/angular impulse pair.
+Do not multiply by the time step yourself and do not retain the accumulator.
 
 ### `physics/force/ForceTotals`
 
-`ForceTotals` 是最近一次固定子步中通过力分组贡献的力/力矩的不可变快照：
+`ForceTotals` is an immutable snapshot of the forces/torques contributed
+through force groups during the most recent fixed substep:
 
 ```java
 ForceTotals totals = pipeline.forceTotals(structure);
@@ -639,7 +860,11 @@ for (ForceTotals.GroupForce group : totals.groups()) {
 ForceTotals.empty(bodyId);                       // no actor contribution
 ```
 
-数值记录于转换为冲量**之前**，因此仍以牛顿/牛顿·米为单位。仅包含 actor 力分组；通过步前事件施加的直接冲量与力不包含在内。`LevelPhysics#forceTotals` 与 `LevelPhysics#forceTotalsStatus` 为命令提供相同的只读诊断信息。
+Values are recorded **before** conversion to impulses, so they remain in
+newtons/newton-metres. Only actor force groups are included; direct impulses and
+forces applied through the pre-step event are not. `LevelPhysics#forceTotals`
+and `LevelPhysics#forceTotalsStatus` provide the same read-only diagnostic for
+commands.
 
 ### `physics/StructureMassTracker`
 
@@ -652,11 +877,18 @@ Vector3d com = mass.centerOfMassWorld();         // metres
 int solid = mass.solidCellCount();
 ```
 
-总质量、惯性与质心来自碰撞体，因此自定义形状、动态碰撞体与物理属性钩子都会得到反映。每个 cell 的质量来自体积。使用自定义分数碰撞体时，各 cell 质量之和可能与总量不同；物理计算请使用 `mass()`，游戏玩法或诊断请使用 cell 值。
+Total mass, inertia and centre of mass come from the collider, so custom shape,
+dynamic-collider and physics-property hooks are reflected. Per-cell masses come
+from the volume. With custom fractional colliders the sum of cell masses can
+differ from the total; use `mass()` for physics and cell values for gameplay or
+diagnostics.
 
 ### `physics/StructurePhysicsRuntime`
 
-每个运行时属于一个 `LevelPhysics`。`LevelPhysics` 会在其 `StepListener.beforeStep` 钩子中调用 `runSubstep(structure, fixedTimeStep)`；模组通常不会构造或调用它。它对于诊断或自定义 level 集成很有用：
+One runtime belongs to a `LevelPhysics`. `LevelPhysics` invokes
+`runSubstep(structure, fixedTimeStep)` from its `StepListener.beforeStep` hook;
+mods normally do not construct or call it. It is useful for diagnostics or a
+custom level integration:
 
 ```java
 runtime.runSubstep(structure, dt);
@@ -666,13 +898,17 @@ int states = runtime.cachedStructureCount();
 int groups = runtime.cachedForceGroupCount();
 ```
 
-actor 的失败会按结构针对每个失败类记录一次日志，并且不会阻止其余 actor 或力施加。运行时按结构为每个 `ForceGroup` 缓存一个力累加器；缓存在刷新/移除时丢弃。这是一个偏内部的集成类型，并非游戏玩法的必备设置。
+Actor failures are logged once per failing class for that structure and do not
+stop the remaining actors or force application. The runtime caches one force
+accumulator per `ForceGroup` per structure; the cache is dropped on
+refresh/removal. This is an internal-ish integration type, not a gameplay setup
+requirement.
 
 ---
 
-## 8. 数学工具
+## 8. Math utilities
 
-`api/math/StructureMath` 是纯函数、端安全的坐标/四元数粘合代码：
+`api/math/StructureMath` is pure, side-safe coordinate/quaternion glue:
 
 ```java
 Vector3d centre = StructureMath.atCenterOf(blockPos);
@@ -683,15 +919,17 @@ Quaterniond q = StructureMath.toJoml(mojangQuaternion);
 Quaternionf f = StructureMath.toMojang(jomlQuaternion);
 ```
 
-`ZERO` 与 `QUAT_IDENTITY` 以只读 JOML 接口的形式暴露。带 `dest` 参数的方法会覆盖并返回它；不带该参数的方法会分配新对象。
+`ZERO` and `QUAT_IDENTITY` are exposed as read-only JOML interfaces. Methods
+with a `dest` argument overwrite and return it; methods without one allocate.
 
 ---
 
-## 9. 事件
+## 9. Events
 
 ### `api/CrythstEvents`
 
-用于物理子步前/后事件以及较早的 level/管线容器就绪事件的线程安全总线。它不依赖 Fabric 的事件 API。
+Thread-safe bus for pre/post physics substeps and the older level/pipeline
+container-ready event. It does not depend on Fabric's event API.
 
 ```java
 AutoCloseable handle = CrythstEvents.registerPrePhysicsTick(event -> {
@@ -705,84 +943,122 @@ CrythstEvents.registerPostPhysicsTick(event -> { ... });
 CrythstEvents.registerStructureContainerReady(event -> { ... });
 ```
 
-| 事件 | 触发点 | 频率 |
+| Event | Firing point | Frequency |
 | --- | --- | --- |
-| `PrePhysicsTick` / `PhysicsTickEvent` | `PhysicsWorld` 的 `StepListener.beforeStep`，由 `LevelPhysics` 安装 | 每个**固定子步**一次，在积分之前 |
-| `PostPhysicsTick` / `PhysicsTickEvent` | 同一监听器的 `afterStep` | 每个固定子步一次，在积分之后 |
-| `StructureContainerReady` | 某一 level 的 `LevelPhysics` 创建后，在 `MinecraftPhysics.get` 中 | 每个 level/世界一次 |
+| `PrePhysicsTick` / `PhysicsTickEvent` | `PhysicsWorld` `StepListener.beforeStep`, installed by `LevelPhysics` | once per **fixed substep**, before integration |
+| `PostPhysicsTick` / `PhysicsTickEvent` | same listener's `afterStep` | once per fixed substep, after integration |
+| `StructureContainerReady` | `MinecraftPhysics.get` after a level's `LevelPhysics` is created | once per level/world |
 
-`tickIndex` 对每个 level 世界从零开始，并在每次步后回调之后递增。`timeStepSeconds` 是传给后端的实际固定步长（通常为 `1/config` 秒）。事件按**固定子步**触发，而不是每个游戏 tick 一次，因此一个服务端 tick 内可能运行多个回调。监听器按注册顺序运行；失败会被记录并隔离。
+`tickIndex` starts at zero for each level world and increases after every
+post-step callback. `timeStepSeconds` is the actual fixed step passed to the
+backend (typically `1/config` seconds). Events fire per **fixed substep**, not
+once per game tick, so several callbacks can run inside one server tick.
+Listeners run in registration order; failures are logged and isolated.
 
 ### `api/sublevel/StructureContainerEvents`
 
-这是容器感知的事件层：`registerContainerReady` 与 `registerObserver` 在第 4 节中描述。
+This is the container-aware event layer: `registerContainerReady` and
+`registerObserver` are described in section 4.
 
 ---
 
-## 10. 全局门面
+## 10. Global facade
 
-| 方法 | 结果 |
+| Method | Result |
 | --- | --- |
-| `CrythstApi.structures(Level)` | 存活 `PhysicsStructure` 的不可变列表，客户端上为空 |
-| `CrythstApi.container(Level)` | 服务端或客户端 `StructureContainer`，或 `null` |
-| `CrythstApi.container(ServerLevel)` | `ServerStructureContainer`；若尚无世界则为 `null` |
-| `CrythstApi.structuresIn(Level, Aabb)` | 与世界 AABB 重叠的结构 |
-| `CrythstApi.structuresIn(Level, net.minecraft.world.phys.AABB)` | Minecraft 向量重载 |
-| `CrythstApi.structureAt(Level, Vec3)` / `structureContaining` | 其实心体积包含该点的结构 |
-| `CrythstApi.structureAt(Level, Vector3dc)` | JOML 重载 |
-| `CrythstApi.physics(ServerLevel)` | `PhysicsPipeline`；必要时创建 level 世界；不可用时为 `null` |
-| `CrythstApi.body(Level, long)` | 从现有世界获取 `RigidBodyHandle`，不会创建世界 |
-| `CrythstApi.acquireLoadingTicket(ServerLevel, PhysicsStructure, int)` | 结构的宿主区块加载票据 |
-| `CrythstApi.trackingPoints(ServerLevel)` | 某一 level 的持久化结构追踪点 |
+| `CrythstApi.structures(Level)` | immutable list of live `PhysicsStructure`, empty on the client |
+| `CrythstApi.container(Level)` | server or client `StructureContainer`, or `null` |
+| `CrythstApi.container(ServerLevel)` | `ServerStructureContainer`, or `null` if no world yet |
+| `CrythstApi.structuresIn(Level, Aabb)` | structures overlapping a world AABB |
+| `CrythstApi.structuresIn(Level, net.minecraft.world.phys.AABB)` | Minecraft-vector overload |
+| `CrythstApi.structureAt(Level, Vec3)` / `structureContaining` | structure whose solid volume contains the point |
+| `CrythstApi.structureAt(Level, Vector3dc)` | JOML overload |
+| `CrythstApi.physics(ServerLevel)` | `PhysicsPipeline`, creating the level world if needed; `null` if unavailable |
+| `CrythstApi.body(Level, long)` | `RigidBodyHandle` from an existing world, without creating one |
+| `CrythstApi.acquireLoadingTicket(ServerLevel, PhysicsStructure, int)` | host-chunk loading ticket for a structure |
+| `CrythstApi.trackingPoints(ServerLevel)` | persistent structure tracking points for a level |
 
-原始引擎方法（`engine()`、`createWorld(...)`、`backendDescription()`、`isAvailable()`）仍然可供需要原始物理引擎的调用方使用。
-
----
-
-## 11. 覆盖范围与缺口
-
-原生 API 覆盖的内容：
-
-- 刚体冲量/速度/传送句柄、质心、质量张量；
-- 按 level 划分的物理管线，支持物理体 id 操作且不提供原始步进；
-- 固定/自由/旋转/滑动/6-DOF 结构约束、句柄、添加/移除、世界空间 frame 转换、铰链电机以及每轴 6-DOF 限位/电机/弹簧；
-- 松散箱体，以及结构锚点/世界锚点之间的极简子步驱动绳索；
-- 按 cell 与总质量追踪、质心，以及每个物理体、每个力分组的上一子步力总量；
-- 方块碰撞形状、自定义质心、动态碰撞体、装配与方块变更监听器、数据包之后的物理属性、升力/螺旋桨 actor；
-- 服务端与客户端结构容器、观察者、容器就绪事件以及 Brigadier 结构参数；
-- 实体包含判断、速度、子层级感知距离、插值眼睛位置、局部 push/pop 以及 `projectOutOfStructure`；
-- 带方块实体捕获与 `AssemblyTransform` 的世界空间收集/装配/拆解；
-- 方块实体物理 actor、按子步的力分组以及内部 `StructurePhysicsRuntime`；
-- 结构 level 视图，支持方块/流体/BE 访问、写入、实体、粒子、声音、元数据、随机源以及非加载区块查询；
-- 宿主区块加载票据与持久化世界空间追踪点；
-- 客户端渲染视图、带时间戳的渲染姿态、姿态提供器、裁剪/拾取扩展以及追踪/继承速度；
-- `StructureMath` 中的纯坐标/四元数辅助方法；
-- 按子步的步前/步后事件以及容器就绪事件。
-
-尚未覆盖的内容：
-
-- 6-DOF 关节的每轴求解器冲量回读（Bullet 仅暴露总关节冲量）；
-- 没有 API 配置的原始后端关节的约束持久化（只有通过 `PhysicsPipeline`/`PhysicsStructure` 创建的约束才携带可序列化配置）；
-- 绳索求解器约束、绳索碰撞/自碰撞以及非冲量式绳索动力学；
-- 带地块/地块场分配与地块局部区块持有者的 `Level` 子类 `SubLevel` 门面；
-- 每个 Sable 方块 API 的螺旋桨/升力提供器对等实现（原生升力/螺旋桨 actor 钩子已实现）；
-- 公开的力分组渲染器/调试面板（总量与状态文本可用）；
-- 客户端权威结构容器（网络客户端容器返回不可变快照，而不是 `PhysicsStructure` 对象）；
-- 结构方块实体的方块实体渲染调度；
-- 与未修改的 Create Aeronautics 或 `dev.ryanhcode.sable.*` 垫片（shim）的完整二进制直接替换兼容性（有意不提供）；
-- 旧版 `boxes()` 使用方中的自定义分数碰撞部件（Bullet 与质量属性是正确的）；
-- `MassData` 中松散体的惯性张量（设计上为零）。
-
-关于 Create Aeronautics 的差距矩阵与分阶段计划，见 [`API_GAP_ANALYSIS.md`](https://github.com/Crythst/Crythst-lib/blob/main/API_GAP_ANALYSIS.md)。
+The original engine methods (`engine()`, `createWorld(...)`,
+`backendDescription()`, `isAvailable()`) remain available for callers that need
+the raw physics engine.
 
 ---
 
-## 12. 线程与可空性摘要
+## 11. Coverage and gaps
 
-- 注册表写入：任意线程。
-- 钩子调用、actor/力回调、约束/箱体/绳索操作、事件分发、物理体操作、装配、加载票据、追踪点变更以及服务端容器：服务端线程。
-- 追踪点读取（`all`、`byName`、`worldPosition`、NBT 辅助方法）在已保存数据可用的任何地方都是安全的；底层 `SavedData` 不是线程安全的，因此混合读写时请使用服务端线程。
-- 客户端渲染视图、姿态提供器、裁剪/拾取扩展以及追踪：仅限客户端线程；不要在专用服务器上类加载它们。
-- `PhysicsStructure.pose()` 可供渲染安全读取；不要从渲染线程调用 `body()`/`RigidBodyHandle` 方法。
-- 标记为可空的公开查找方法在以下情况返回 `null`：level 是没有所请求数据的客户端 level、没有物理世界，或者所请求的物理体/结构已不存在。
-- `structures(...)`、`structuresIn(...)`、`structures()`、`snapshots()` 以及客户端视图列表永远不会返回 `null`。
+Covered by the native API:
+
+- rigid-body impulse/velocity/teleport handle, centre-of-mass, mass tensor;
+- per-level physics pipeline with body-id operations and no raw stepping;
+- fixed/free/rotary/prismatic/6-DOF structure constraints, handles, add/remove,
+  world-space frame conversion, hinge motors and per-axis 6-DOF limits/motors/springs;
+- loose box bodies and a minimal substep-driven rope between structure/world
+  anchors;
+- per-cell and total mass tracking, centre of mass, and last-substep force
+  totals per body and per force group;
+- block collision shape, custom centre of mass, dynamic collider, assembly and
+  block-change listeners, post-data-pack physics properties, lift/propeller
+  actors;
+- server and client structure containers, observers, container-ready events and
+  a Brigadier structure argument;
+- entity containment, velocity, sub-level-aware distance, interpolated eye
+  position, local push/pop and `projectOutOfStructure`;
+- world-space gather/assemble/disassemble with block-entity capture and
+  `AssemblyTransform`;
+- block-entity physics actors, per-substep force groups and the internal
+  `StructurePhysicsRuntime`;
+- structure level views with block/fluid/BE access, writes, entities, particles,
+  sounds, metadata, random source and non-loading chunk queries;
+- host-chunk loading tickets and persistent world-space tracking points;
+- client render views, timestamped render poses, pose providers, clip/pick
+  extensions and tracking/inherited velocity;
+- pure coordinate/quaternion helpers in `StructureMath`;
+- per-substep pre/post events and a container-ready event.
+
+Not covered yet:
+
+- per-axis solver impulse readback for 6-DOF joints (Bullet exposes only the
+  total joint impulse);
+- constraint persistence for raw backend joints that have no API configuration
+  (only constraints created through `PhysicsPipeline`/`PhysicsStructure` carry
+  a serializable configuration);
+- rope solver constraints, rope collision/self-collision and non-impulse rope
+  dynamics;
+- a `Level`-subclass `SubLevel` facade with plot/plot-yard allocation and
+  plot-local chunk holders;
+- propeller/lift-provider parity for every Sable block API (the native
+  lift/propeller actor hooks are implemented);
+- a public force-group renderer/debug panel (totals and status text are
+  available);
+- client-authoritative structure containers (the network client container
+  returns immutable snapshots, not `PhysicsStructure` objects);
+- block-entity render dispatch for structure block entities;
+- full binary drop-in compatibility with unmodified Create Aeronautics or
+  `dev.ryanhcode.sable.*` shims (intentionally not provided);
+- custom fractional collision parts in legacy `boxes()` consumers (Bullet and
+  mass properties are correct);
+- inertia tensors for loose bodies in `MassData` (zero by design).
+
+See [`API_GAP_ANALYSIS.md`](https://github.com/Crythst/Crythst-lib/blob/main/API_GAP_ANALYSIS.md) for the Create Aeronautics
+gap matrix and staged plan.
+
+---
+
+## 12. Threading and nullability summary
+
+- Registry writes: any thread.
+- Hook invocation, actor/force callbacks, constraint/box/rope operations, event
+  dispatch, body operations, assembly, loading tickets, tracking-point mutation
+  and server containers: server thread.
+- Tracking-point reads (`all`, `byName`, `worldPosition`, NBT helpers) are safe
+  wherever the saved data is available; the underlying `SavedData` is not
+  thread-safe, so use the server thread when mixing reads and writes.
+- Client render views, pose providers, clip/pick extensions and tracking:
+  client thread only; do not class-load them on a dedicated server.
+- `PhysicsStructure.pose()` is safe to read for rendering; do not call
+  `body()`/`RigidBodyHandle` methods from the render thread.
+- Public lookup methods marked nullable return `null` when the level is a
+  client level without the requested data, has no physics world, or the
+  requested body/structure is gone.
+- `structures(...)`, `structuresIn(...)`, `structures()`, `snapshots()` and
+  client view lists never return `null`.

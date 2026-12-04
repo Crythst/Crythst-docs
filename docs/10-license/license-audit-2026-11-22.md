@@ -1,48 +1,48 @@
-# Crythst × Sable 来源审计（简化版）
+# Crythst × Sable Provenance Audit (Simplified Version)
 
-**日期：** 2026-11-22
-**性质：** 工程来源审计，不是法律意见。
-**快照：** Crythst `44ddb9a` + 工作区 WIP，370 主 Java / 56,305 行；104 测试文件 / 14,963 行；596 测试 / 102 测试类。
-**对照：** Sable `9b1a3d1`（2.0.7，769 Java，5,854 Rust）与 sable-port `113035f`（3.0.0，574 Java，5,854 Rust）。
+**Date:** 2026-11-22
+**Nature:** Engineering provenance audit, not legal advice.
+**Snapshot:** Crythst `44ddb9a` + working tree WIP, 370 main Java files / 56,305 lines; 104 test files / 14,963 lines; 596 tests / 102 test classes.
+**Comparison:** Sable `9b1a3d1` (2.0.7, 769 Java, 5,854 Rust) and sable-port `113035f` (3.0.0, 574 Java, 5,854 Rust).
 
-完整数据见 `10-license/license-audit-data-2026-11-22.tsv`。上中下游边界见 README 的“上中下游关系”和 `NOTICE`。
+Full data is in `10-license/license-audit-data-2026-11-22.tsv`. For the upstream/midstream/downstream boundaries, see "Upstream/Midstream/Downstream Relationships" in the README and `NOTICE`.
 
-## 结论
+## Conclusion
 
-- **代码表达层面：低风险。** 没有整文件复制，没有大段连续复制，没有注释或资源复制。
-- **API/结构层面：中等风险。** 存在 11 个同名公共类、相近的包结构/术语和少量 API 别名；`NOTICE` 已明确披露这些对齐。
-- **许可证层面：不能仅凭审计宣布零风险。** 发布前仍需律师复核 PolyForm Shield 的 Notice/Noncompete 和 API 结构的可版权性。
+- **Code expression level: low risk.** No whole-file copying, no large contiguous copying, no comment or asset copying.
+- **API/structure level: medium risk.** There are 11 public classes with the same names, similar package structure/terminology, and a small number of API aliases; `NOTICE` has explicitly disclosed these alignments.
+- **License level: zero risk cannot be declared based on the audit alone.** Before release, a lawyer still needs to review PolyForm Shield's Notice/Noncompete and the copyrightability of the API structure.
 
-## 检查方法
+## Inspection method
 
-全部 370 个主 Java 文件参与，**不按文件大小过滤**（包括 record、payload、Mixin accessor、配置类、13 行小类）。
+All 370 main Java files were included, with **no filtering by file size** (including records, payloads, Mixin accessors, config classes, and 13-line small classes).
 
-1. 去注释/import/空白后做整文件 SHA-256；
-2. 5-gram token Jaccard；
-3. 行级 diff，排除只含括号/分号的噪声行；
-4. 注释、字符串、资源 SHA-256 重合；
-5. 公共类名/方法名/字段名交集。
+1. Whole-file SHA-256 after stripping comments/imports/whitespace;
+2. 5-gram token Jaccard;
+3. Line-level diff, excluding noise lines containing only braces/semicolons;
+4. Comment, string, and asset SHA-256 overlap;
+5. Public class/method/field name intersection.
 
-## 关键证据
+## Key evidence
 
-| 检查 | 结果 |
+| Check | Result |
 |---|---:|
-| 归一化后完全相同的文件（Sable / sable-port） | **0 / 0** |
-| 最高 5-gram Jaccard（≥200 token） | **0.060 / 0.071** |
-| 非平凡代码行最高匹配总数 | **9 行** |
-| 非平凡代码最长连续匹配 | **6 行** |
-| 小文件（≤120 代码行）最高非平凡匹配 | **3 行** |
-| ≥20 行连续复制块 | **0** |
-| ≥35 字符注释精确重合 | **0** |
-| 资源 SHA-256 完全重合 | **0 / 94** |
-| 唯一 Sable 字符串重合 | 未发现（重合均为通用词/Minecraft API 描述） |
-| Rust/native 共享 | 无；Crythst 用 Bullet，Sable 用 Rapier |
+| Identical files after normalization (Sable / sable-port) | **0 / 0** |
+| Highest 5-gram Jaccard (≥200 tokens) | **0.060 / 0.071** |
+| Highest total nontrivial code line matches | **9 lines** |
+| Longest contiguous nontrivial code match | **6 lines** |
+| Highest nontrivial match in small files (≤120 code lines) | **3 lines** |
+| Contiguous copied blocks ≥20 lines | **0** |
+| Exact comment overlaps ≥35 chars | **0** |
+| Asset SHA-256 exact overlap | **0 / 94** |
+| Unique Sable string overlap | None found (overlaps are all generic words/Minecraft API descriptions) |
+| Rust/native sharing | None; Crythst uses Bullet, Sable uses Rapier |
 
-### 行级匹配说明
+### Line-level match notes
 
-原始 diff 会把 `}`、`);` 算成匹配；例如 `StructureSavedData` 与 `SubLevelPhysicsSystem` 的“32 行匹配”全部是闭合括号，非平凡匹配为 0。
+Raw diff counts `}` and `);` as matches; for example, the "32-line match" between `StructureSavedData` and `SubLevelPhysicsSystem` is entirely closing braces, with 0 nontrivial matches.
 
-排除噪声后，最高的一对是：
+After excluding noise, the highest pair is:
 
 ```text
 Crythst api/assembly/StructureGather.java
@@ -51,75 +51,75 @@ vs Sable api/SubLevelAssemblyHelper.java
 最长连续：6 行
 ```
 
-6 行是通用包围盒 min/max，3 行是通用邻域 `for` 循环；没有实质方法体复制。
+The 6 lines are a generic bounding-box min/max; the 3 lines are a generic neighborhood `for` loop; there is no substantive method-body copying.
 
-小文件最高 3 行，且均为通用行，例如：
+Small files peak at 3 lines, all generic, for example:
 
-- `this.minX/minY/minZ = ...`；
-- `Minecraft.getInstance()` + null 检查；
-- `RenderTypes.linesTranslucent...()` 分支；
-- `@Inject(method = "move(...)")` 注解行。
+- `this.minX/minY/minZ = ...`;
+- `Minecraft.getInstance()` + null check;
+- `RenderTypes.linesTranslucent...()` branch;
+- `@Inject(method = "move(...)")` annotation line.
 
-**小文件层面未发现整文件、短方法或小类复制。**
+**No whole-file, short-method, or small-class copying was found at the small-file level.**
 
-## API/类结构相似
+## API/class structure similarity
 
-| 类 | 标识符 Jaccard | 说明 |
+| Class | Identifier Jaccard | Notes |
 |---|---:|---|
-| `ForceGroup` | **0.561** | 字段语义对齐；有 `name()` / `defaultDisplayed()` 别名 |
-| `RigidBodyHandle` | 0.331 | 同名、方法名接近；实现不同 |
-| `QueuedForceGroup` | 0.247 | 同名；实现不同 |
-| `MassData` | 0.244 | 同名；类 vs 接口 |
-| `PhysicsPipeline` | 0.232 | 同名；包装类 vs 接口 |
-| `FreeConstraintConfiguration` | 0.194 | 同名 |
-| `DebugRendererMixin` | 0.194 | 同名 Mixin；实现不同 |
-| `RotaryConstraintConfiguration` | 0.185 | 同名 |
-| `FixedConstraintConfiguration` | 0.162 | 同名 |
-| `GenericConstraintConfiguration` | 0.123 | 同名；语义不同 |
-| `VoxelColliderData` | 0.098 | 同名；类 vs 接口 |
+| `ForceGroup` | **0.561** | Field semantics aligned; has `name()` / `defaultDisplayed()` aliases |
+| `RigidBodyHandle` | 0.331 | Same name, similar method names; different implementation |
+| `QueuedForceGroup` | 0.247 | Same name; different implementation |
+| `MassData` | 0.244 | Same name; class vs interface |
+| `PhysicsPipeline` | 0.232 | Same name; wrapper class vs interface |
+| `FreeConstraintConfiguration` | 0.194 | Same name |
+| `DebugRendererMixin` | 0.194 | Same-named Mixin; different implementation |
+| `RotaryConstraintConfiguration` | 0.185 | Same name |
+| `FixedConstraintConfiguration` | 0.162 | Same name |
+| `GenericConstraintConfiguration` | 0.123 | Same name; different semantics |
+| `VoxelColliderData` | 0.098 | Same name; class vs interface |
 
-最明显的证据是 `ForceGroup`：
+The most obvious evidence is `ForceGroup`:
 
-- Sable：`name / description / color / defaultDisplayed`
-- Crythst：`label / description / color / debug`
-- Crythst 明确提供 `name()` / `defaultDisplayed()` 兼容别名，并在注释中说明“matching Sable terminology”。
+- Sable: `name / description / color / defaultDisplayed`
+- Crythst: `label / description / color / debug`
+- Crythst explicitly provides `name()` / `defaultDisplayed()` compatibility aliases, and states "matching Sable terminology" in comments.
 
-这不是大段代码复制，但与“public API surface 与 Sable 无关”的说法冲突。当前 `NOTICE` 已改为披露“少量 API/类布局/术语有意对齐，实现独立”。
+This is not large-scale code copying, but it conflicts with the claim that "the public API surface is unrelated to Sable". The current `NOTICE` has been changed to disclose "a small amount of intentional API/class layout/terminology alignment, with independent implementation".
 
-## 风险分级
+## Risk classification
 
-| 范围 | 风险 | 判断 |
+| Scope | Risk | Assessment |
 |---|---|---|
-| 物理核心、Bullet 后端、Rust/native、传送门、网络/存储、资源 | 低 | 不同引擎/数据结构；无复制证据 |
-| 批量渲染、遮挡 BFS、结构选择、空 ServerLevel | 低–中 | 思路受 Sable 启发，表达式不同 |
-| 公共 API 类名/包结构/术语 | 中 | 11 个同名类；`ForceGroup` 等 API 形状接近 |
-| `NOTICE` 表述 | 已修正 | 已披露 API/类布局对齐；不再声称 API surface 无关 |
+| Physics core, Bullet backend, Rust/native, portals, networking/storage, assets | Low | Different engines/data structures; no evidence of copying |
+| Batched rendering, occlusion BFS, structure selection, empty ServerLevel | Low–medium | Ideas inspired by Sable, different expression |
+| Public API class names/package structure/terminology | Medium | 11 same-named classes; API shapes such as `ForceGroup` are close |
+| `NOTICE` wording | Corrected | API/class layout alignment disclosed; no longer claims the API surface is unrelated |
 
-## 建议
+## Recommendations
 
 ### P0
 
-1. 保持 `NOTICE` 当前口径：独立实现、无源文件复制、API/类布局/术语对齐已披露。
-2. 如目标是严格 MIT 独立，重写/改名高风险 API 类：
-   - `ForceGroup`、`QueuedForceGroup`、`MassData`、`RigidBodyHandle`、`PhysicsPipeline`、约束配置、`VoxelColliderData`；
-   - 去掉 `name()` / `defaultDisplayed()` / `getOrCreateForceGroup` 等 Sable 术语别名。
-3. 清理可轻易消除的精确匹配：
-   - `StructureGather.Bounds.of` 的 6 行 min/max；
-   - `StructureArgumentType.getExamples` 的通用模式。
+1. Keep the current `NOTICE` wording: independent implementation, no source file copying, API/class layout/terminology alignment disclosed.
+2. If the goal is strict MIT independence, rewrite/rename high-risk API classes:
+   - `ForceGroup`, `QueuedForceGroup`, `MassData`, `RigidBodyHandle`, `PhysicsPipeline`, constraint configurations, `VoxelColliderData`;
+   - Remove Sable terminology aliases such as `name()` / `defaultDisplayed()` / `getOrCreateForceGroup`.
+3. Clean up exact matches that can easily be eliminated:
+   - the 6-line min/max in `StructureGather.Bounds.of`;
+   - the generic pattern in `StructureArgumentType.getExamples`.
 
 ### P1
 
-- 加入 CI 审计：归一化文件哈希、5-gram 阈值、非平凡连续匹配、小文件匹配、注释/资源哈希、同名 API 报告。
-- 保留 git 历史和设计文档；新代码走“规格 → 独立实现 → 测试”流程。
+- Add CI auditing: normalized file hashes, 5-gram thresholds, nontrivial contiguous matches, small-file matches, comment/asset hashes, same-name API reports.
+- Preserve git history and design documents; new code follows a "spec → independent implementation → test" process.
 
 ### P2
 
-- 发布前让律师复核 PolyForm Shield 的 Required Notice / Noncompete，以及 API 结构的可版权性。
-- 若未来引入 Sable/sable-port 代码，按 PolyForm Shield 处理或重写，不能仅以 MIT 发布。
+- Before release, have a lawyer review PolyForm Shield's Required Notice / Noncompete, and the copyrightability of API structures.
+- If Sable/sable-port code is introduced in the future, handle it under PolyForm Shield or rewrite it; it cannot be released under MIT alone.
 
-## 相关文件
+## Related files
 
-- `NOTICE`：上游/中游/下游与对齐声明。
-- `THIRD_PARTY_NOTICES.md`：第三方与参考项目。
-- `10-license/license-audit-data-2026-11-22.tsv`：逐项数据。
-- README “上中下游关系”。
+- `NOTICE`: upstream/midstream/downstream and alignment statement.
+- `THIRD_PARTY_NOTICES.md`: third parties and reference projects.
+- `10-license/license-audit-data-2026-11-22.tsv`: item-by-item data.
+- README "Upstream/Midstream/Downstream Relationships".

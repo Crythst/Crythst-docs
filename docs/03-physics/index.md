@@ -1,17 +1,12 @@
-# 物理
+# Physics
 
-地形碰撞、浮力、玩家 OBB/重力，以及实体与结构碰撞。
+Terrain collision, buoyancy, player OBB/gravity and entity collision.
 
-## 本章文档
+## Pages
 
-- [buoyancy.md](buoyancy.md) — 水/流体浮力与任意重力方向。
-- [entity-physics-collision.md](entity-physics-collision.md) — 实体与物理结构的移动集成碰撞。
-- [entity-structure-riding.md](entity-structure-riding.md) — 实体站在/搭乘移动结构。
-- [player-gravity-camera.md](player-gravity-camera.md) — 玩家重力方向、相机与碰撞坐标系。
-- [player-obb-collision.md](player-obb-collision.md) — 非默认重力下的玩家 OBB 碰撞。
-- [terrain-collision.md](terrain-collision.md) — 地形 section 碰撞、缓存与失效。
-
-
----
-
-上一章：[结构](../02-structures/index.md)　|　下一章：[世界逻辑](../04-world-logic/index.md)
+- [Terrain Collision](terrain-collision.md) — Terrain section colliders, caching and invalidation.
+- [Buoyancy](buoyancy.md) — Fluid buoyancy under arbitrary gravity directions.
+- [Player OBB Collision](player-obb-collision.md) — Player OBB collision with non-default gravity.
+- [Player Gravity & Camera](player-gravity-camera.md) — Gravity-relative camera and collision frame.
+- [Entity Collision](entity-physics-collision.md) — Entity movement integrated with structure collision.
+- [Entity Riding](entity-structure-riding.md) — Entities standing on or riding moving structures.

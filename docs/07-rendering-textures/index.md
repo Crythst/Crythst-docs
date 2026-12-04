@@ -1,17 +1,13 @@
-# 渲染与纹理
+# Rendering & Textures
 
-特殊方块/物品渲染、灰度图、运行时实体纹理、调试渲染。
+Special block/item renderers, grayscale textures and debug rendering.
 
-## 本章文档
+## Pages
 
-- [block-special-rendering.md](block-special-rendering.md) — 不经过 BER submit 的方块特殊渲染。
-- [item-special-rendering.md](item-special-rendering.md) — 物品 special model 与 star 特效。
-- [grayscale-colorization.md](grayscale-colorization.md) — 灰度图单/双色着色。
-- [grayscale-formulas.md](grayscale-formulas.md) — 灰度公式、平滑 ramp 与色带。
-- [grayscale-assets.md](grayscale-assets.md) — 原版钻石灰度素材与测试图。
-- [runtime-entity-textures.md](runtime-entity-textures.md) — 运行时实体纹理生成与缓存。
-- [debug-rendering.md](debug-rendering.md) — F3+F6 调试层与快照。
-
----
-
-上一章：[多人同步与数据](../06-multiplayer-data/index.md)　|　下一章：[传送门](../08-portals/index.md)
+- [Block Special Rendering](block-special-rendering.md) — Block rendering without BER submit.
+- [Item Special Rendering](item-special-rendering.md) — Item special models and the star effect.
+- [Grayscale Colorization](grayscale-colorization.md) — Grayscale single/dual-color colorization.
+- [Grayscale Formulas](grayscale-formulas.md) — Grayscale formulas, ramps and palettes.
+- [Grayscale Assets](grayscale-assets.md) — Vanilla diamond grayscale assets.
+- [Runtime Entity Textures](runtime-entity-textures.md) — Runtime entity texture generation and caching.
+- [Debug Rendering](debug-rendering.md) — F3+F6 debug layers and snapshots.

@@ -1,8 +1,8 @@
-# 浮力（Buoyancy）
+# Buoyancy
 
-本文说明 Crythst 的水/流体浮力实现：注册方式、力模型、水线采样、末地石密度规则、手动步进注意事项和已知限制。
+This document explains Crythst's water/fluid buoyancy implementation: how it is registered, the force model, waterline sampling, the end stone density rule, notes on manual stepping, and known limitations.
 
-相关代码：
+Related code:
 
 - `io.mikaple.crythst.integration.minecraft.buoyancy.BuoyancyManager`
 - `io.mikaple.crythst.integration.minecraft.buoyancy.BuoyancyMath`
@@ -10,9 +10,9 @@
 
 ---
 
-## 1. 注册与步进顺序
+## 1. Registration and stepping order
 
-在 Fabric 公共初始化入口中调用一次：
+Call once in the Fabric common initialization entry point:
 
 ```java
 import io.mikaple.crythst.integration.minecraft.buoyancy.BuoyancyManager;
@@ -20,35 +20,35 @@ import io.mikaple.crythst.integration.minecraft.buoyancy.BuoyancyManager;
 BuoyancyManager.register();
 ```
 
-`register()` 监听 `ServerTickEvents.START_SERVER_TICK`。每个服务器 tick 开始时，管理器为每个已存在的 `LevelPhysics` 安装一个 `PhysicsWorld` 的 `StepListener`（只安装一次）。之后每次真正执行固定步进（`world.step`）前，监听器都会施加浮力。
+`register()` listens to `ServerTickEvents.START_SERVER_TICK`. At the start of each server tick, the manager installs a `PhysicsWorld` `StepListener` for every existing `LevelPhysics` (only once). After that, before every actual fixed step (`world.step`), the listener applies buoyancy.
 
-> 为什么不是直接在 START tick 施力？Bullet 在每次 `stepSimulation` 末尾调用 `clearForces()`，而 20 TPS 的服务器每 tick 通常执行约 3 个 `1/60 s` 固定步。只在 START tick 施力会让浮力只作用于第一个子步，等效强度仅约 1/3。挂在 per-step 监听器上可以保证每个固定步都有力，同时也不会重复施加。
+> Why not apply the force directly on the START tick? Bullet calls `clearForces()` at the end of each `stepSimulation`, and a 20 TPS server typically runs about three `1/60 s` fixed steps per tick. Applying force only on the START tick would make buoyancy affect only the first substep, for an effective strength of only about 1/3. Attaching to a per-step listener guarantees a force on every fixed step without applying it repeatedly.
 
-同一固定步内，浮力对以下对象各施加一次：
+Within the same fixed step, buoyancy is applied once to each of the following:
 
-- `LevelPhysics.structures()` 中所有 `DYNAMIC` 结构（通过 `PhysicsStructure.body()`）；
-- `physics.world().bodies()` 中不属于任何结构的松散动态刚体。
+- All `DYNAMIC` structures in `LevelPhysics.structures()` (via `PhysicsStructure.body()`);
+- Loose dynamic rigid bodies in `physics.world().bodies()` that do not belong to any structure.
 
-结构刚体同时出现在 `world.bodies()` 里，管理器用 body id 集合去重，不会重复施力。
+Structure rigid bodies also appear in `world.bodies()`; the manager deduplicates using a set of body ids, so force is not applied twice.
 
-### 手动 `step()` 的注意事项
+### Notes on manual `step()`
 
-浮力由 per-step 监听器施加，因此 `LevelPhysics.step(int)` 以及确定性测试中的手动步进**也会自动获得浮力**，每个固定步恰好一次，不会重复。只有在**没有**调用 `BuoyancyManager.register()` 时，才需要自己调用：
+Buoyancy is applied by the per-step listener, so `LevelPhysics.step(int)` and manual stepping in deterministic tests **also get buoyancy automatically**, exactly once per fixed step, with no duplication. Only when `BuoyancyManager.register()` has **not** been called do you need to call it yourself:
 
 ```java
 BuoyancyManager.apply(levelPhysics);
 levelPhysics.step(1);
 ```
 
-如果已经 `register()`，再手动调用 `apply(LevelPhysics)` 会给下一步额外叠加一次力，请避免。
+If `register()` has already been called, manually calling `apply(LevelPhysics)` adds an extra force on the next step; avoid this.
 
-暂停或关闭的物理世界会被跳过；`buoyancyEnabled = false` 时管理器不施加任何力。
+Paused or closed physics worlds are skipped; when `buoyancyEnabled = false`, the manager applies no force at all.
 
 ---
 
-## 2. 力模型
+## 2. Force model
 
-对每个受浮力影响的动态刚体：
+For every dynamic rigid body affected by buoyancy:
 
 ```
 submergedVolume = solidVolume * submergedFraction
@@ -57,45 +57,45 @@ netLift         = max(0, (displacedMass - bodyMass)) * gravityMagnitude
 buoyantForce    = displacedMass * gravityMagnitude
 ```
 
-- 当 `netLift == 0`（物体比水重，或浸没量不足以抵消体重）时，不施加浮力，刚体按正常重力下沉。
-- 当 `netLift > 0` 时，施加 `world.up() * buoyantForce`。
-- Bullet 自己会施加重力 `bodyMass * g`，所以**不能**把 `netLift` 再作为额外力施加，否则体重会被减两次。施加完整的 `displacedMass * g` 后，最终净力正好是 `netLift`：
+- When `netLift == 0` (the object is heavier than water, or the submerged amount is insufficient to offset its weight), no buoyancy is applied, and the rigid body sinks under normal gravity.
+- When `netLift > 0`, apply `world.up() * buoyantForce`.
+- Bullet itself applies gravity `bodyMass * g`, so you **must not** apply `netLift` again as an additional force, or the body weight would be subtracted twice. After applying the full `displacedMass * g`, the final net force is exactly `netLift`:
 
 ```
 buoyantForce - bodyMass * g = netLift
 ```
 
-例如完全浸没的末地石（`500 kg`、`1 m³`）：`buoyantForce = 9810 N` 向上，重力 `4905 N` 向下，净上举 `4905 N`。
+For example, a fully submerged end stone (`500 kg`, `1 m³`): `buoyantForce = 9810 N` upward, gravity `4905 N` downward, net lift `4905 N`.
 
-其中：
+Where:
 
-- `waterDensity` 来自配置（默认 `1000 kg/m³`）；
-- `gravityMagnitude` 来自 `PhysicsWorld.gravityMagnitude()`；
-- `up` 来自 `PhysicsWorld.up()`，即世界重力的反方向，**不是硬编码的 +Y**。因此任意方向重力（包括侧向重力）都可用。
+- `waterDensity` comes from config (default `1000 kg/m³`);
+- `gravityMagnitude` comes from `PhysicsWorld.gravityMagnitude()`;
+- `up` comes from `PhysicsWorld.up()`, i.e. the opposite direction of world gravity, **not a hardcoded +Y**. Therefore gravity in any direction (including lateral gravity) works.
 
-### `buoyancyDamping` 的语义
+### Semantics of `buoyancyDamping`
 
-`buoyancyDamping`（默认 `0.5`）用作**水的线性粘性阻力系数（kg/s）**：
+`buoyancyDamping` (default `0.5`) is used as the **water's linear viscous drag coefficient (kg/s)**:
 
 ```
 dragCoefficient = buoyancyDamping * displacedMass
 dragForce       = -dragCoefficient * linearVelocity
 ```
 
-不使用它直接乘 `netLift`。原因：末地石为 `500 kg/m³`、水为 `1000 kg/m³`，完全淹没时净上举质量是 `500 kg`；若再乘默认的 `0.5`，上举力只剩一半，仍小于自身重力，末地石会下沉。作为速度阻力使用既能抑制水线附近的振荡，又不改变密度决定的平衡点。
+It is not used by multiplying `netLift` directly. The reason: end stone is `500 kg/m³` and water is `1000 kg/m³`, so when fully submerged the net lifted mass is `500 kg`; multiplying that by the default `0.5` would leave only half the lift force, still less than its own weight, and end stone would sink. Using it as velocity drag both suppresses oscillation near the waterline and leaves the equilibrium point determined by density unchanged.
 
-阻力只在物体受到正上举力（即确实在水中）时施加，并会跳过速度接近零的情况。
+Drag is applied only when the object receives positive lift (that is, it is actually in water), and cases where velocity is near zero are skipped.
 
 ---
 
-## 3. 浸没比例与水线检测
+## 3. Submerged fraction and waterline detection
 
-每个固定步对刚体形状做**离散网格采样**：
+Each fixed step performs **discrete grid sampling** on the rigid body's shape:
 
-- 结构：遍历 `VoxelColliderData.boxes()` 的合并碰撞盒，把每个盒子的中心/尺寸/旋转转换到世界空间，在盒内取 `3 × 3 × 3 = 27` 个采样点；每个盒子的体积乘以该盒的浸没比例后累加。
-- 松散刚体：对 `body.shape().localBounds()` 经 `body.transform()` 得到的 OBB 采样，用 `shape.volume()` 作为实体体积；没有解析体积时退回局部 AABB 体积。
+- Structures: iterate over the merged collider boxes from `VoxelColliderData.boxes()`, transform each box's center/size/rotation into world space, and take `3 × 3 × 3 = 27` sample points inside the box; multiply each box's volume by that box's submerged fraction and accumulate.
+- Loose rigid bodies: sample the OBB obtained from `body.shape().localBounds()` through `body.transform()`, using `shape.volume()` as the solid volume; when there is no analytic volume, fall back to the local AABB volume.
 
-每个采样点调用：
+Each sample point calls:
 
 ```java
 BlockPos pos = BlockPos.containing(x, y, z);
@@ -105,17 +105,17 @@ if (fluid.isEmpty() || !fluid.is(FluidTags.WATER)) return false;
 return y < pos.getY() + fluid.getHeight(level, pos); // 流动水的实际液面
 ```
 
-实现要点：
+Implementation notes:
 
-- 使用 `FluidTags.WATER`，所以水源、流动水和水logged方块都算水；
-- 先 `isLoaded` 再读取流体状态，未加载区块按“干燥”处理，避免物理 tick 中同步生成区块；
-- 用 `FluidState.getHeight(...)` 而不是简单地把整个方块高度当作水面，减少流动水/半砖液面的误差。
+- Uses `FluidTags.WATER`, so source water, flowing water, and waterlogged blocks all count as water;
+- Calls `isLoaded` before reading the fluid state; unloaded chunks are treated as "dry", avoiding synchronous chunk generation during the physics tick;
+- Uses `FluidState.getHeight(...)` rather than simply treating the whole block height as the water surface, reducing errors for flowing water / slab water levels.
 
 ---
 
-## 4. 末地石与密度
+## 4. End stone and density
 
-`BlockPhysicsMapper` 已经把末地石映射为 `config.endStoneBlockMass`（默认 `500 kg`）。`BlockVoxelVolume` 构建结构时，每个末地石方块的体积是 1 m³，因此：
+`BlockPhysicsMapper` already maps end stone to `config.endStoneBlockMass` (default `500 kg`). When `BlockVoxelVolume` builds a structure, each end stone block has a volume of 1 m³, so:
 
 ```
 density = bodyMass / solidVolume
@@ -123,17 +123,17 @@ density = bodyMass / solidVolume
         = 500 kg/m³
 ```
 
-低于水的 `1000 kg/m³`，完全浸没时净上举为正，所以末地石结构会上浮。浮力代码不包含“末地石”特判；它只读取结构刚体的实际质量和几何体积（松散刚体则读取 `body.mass()` / `shape.volume()`），因此任何低密度方块组合都会以同样规则上浮。
+This is below water's `1000 kg/m³`, so when fully submerged the net lift is positive, and end stone structures float. The buoyancy code contains no special case for "end stone"; it only reads the structure rigid body's actual mass and geometric volume (for loose rigid bodies, `body.mass()` / `shape.volume()`), so any low-density combination of blocks floats by the same rule.
 
 ---
 
-## 5. 已知限制
+## 5. Known limitations
 
-1. **采样近似**：浸没比例来自 27 点/盒的离散采样，水线位置精度约为盒边长的 `1/3`，不是解析的“水与实体相交体积”。大盒子或极薄结构可能有可见误差。
-2. **仅水**：当前只识别 `FluidTags.WATER`，不区分水、岩浆、其他模组流体，也没有每流体密度。`waterDensity` 是全局值。
-3. **无流体压力/流动推力**：不模拟水流方向、波浪、压力梯度或排水；只施加上举力和线性阻力。
-4. **单个上举力作用点**：力施加在质心（`applyCentralForce`），因此浮力不会让结构因浮心与质心不重合而自动扶正/倾覆。
-5. **松散刚体的形状近似**：球体、胶囊、凸包等使用其 OBB 采样，边角可能把“盒外但水中”的采样计入浸没体积。
-6. **未加载区块视为干燥**，不会为了浮力加载区块。
-7. **手动步进**：已 `register()` 时，`LevelPhysics.step()` 每个固定步会自动获得浮力；未注册时才需要手动调用 `apply(LevelPhysics)`。不要在已注册时重复手动调用。
-8. **睡眠刚体**：管理器每个固定步仍会检测并施力，并在施力时 `activate()`；完全无水时不会唤醒刚体。
+1. **Sampling approximation**: the submerged fraction comes from discrete sampling of 27 points per box; the waterline position accuracy is about `1/3` of the box's edge length, not an analytic "intersection volume between water and solid". Large boxes or extremely thin structures may show visible error.
+2. **Water only**: currently only `FluidTags.WATER` is recognized; water, lava, and other mods' fluids are not distinguished, and there is no per-fluid density. `waterDensity` is a global value.
+3. **No fluid pressure / flow thrust**: does not simulate flow direction, waves, pressure gradients, or displacement; only lift force and linear drag are applied.
+4. **Single lift force application point**: the force is applied at the center of mass (`applyCentralForce`), so buoyancy does not automatically right/capsize a structure because the center of buoyancy and the center of mass do not coincide.
+5. **Shape approximation for loose rigid bodies**: spheres, capsules, convex hulls, etc. use their OBB for sampling, and corners may count samples that are "outside the box but in water" toward the submerged volume.
+6. **Unloaded chunks are treated as dry**; chunks are not loaded for buoyancy.
+7. **Manual stepping**: when `register()` has been called, `LevelPhysics.step()` automatically gets buoyancy on every fixed step; only when it has not been registered do you need to call `apply(LevelPhysics)` manually. Do not call it manually again when it is already registered.
+8. **Sleeping rigid bodies**: the manager still checks and applies force every fixed step and calls `activate()` when applying force; when there is no water at all, it does not wake rigid bodies.

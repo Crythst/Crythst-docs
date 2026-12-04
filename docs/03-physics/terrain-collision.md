@@ -1,22 +1,40 @@
-# 地形碰撞
+# Terrain collision
 
-状态：由 Minecraft 方块生成的、服务器权威的静态 Bullet 物理体，每个 tick 围绕每个动态物理体的世界 AABB 和运动可达范围刷新。
+Status: server-authoritative static Bullet bodies generated from Minecraft
+blocks, refreshed per tick around the world AABB and motion reach of every
+dynamic body.
 
-## 为什么结构会穿透地形
+## Why structures clipped through terrain
 
-先前的缓存以 `body.aabb()` 为键，按固定的 `worldCollisionRadius`（8 个方块）扩展，并且仅每 `worldCollisionRefreshTicks`（10 个 tick）重新计算一次。这会产生三种彼此独立的结构与地形相交方式：
+The previous cache was keyed off `body.aabb()` expanded by a fixed
+`worldCollisionRadius` (8 blocks) and was only recomputed every
+`worldCollisionRefreshTicks` (10 ticks). That produced three independent ways
+for a structure to intersect terrain:
 
-1. **运动超出了缓存范围。** 下落或被推动速度超过约 0.8 方块/tick 的结构可能进入一个从未构建过的 section。物理世界在那里的最长十个 tick 内没有碰撞体，因此物理体在能够生成接触之前就穿透了地形。
-2. **上限是全局的，且先到先得。** `worldCollisionMaxSections` 为 64。加上半径余量后，一个中等大小的结构已经跨越 `4 x 4 x 4 = 64` 个 section；循环在遍历第一个物理体时就停止了，后续物理体完全得不到地形。大型或倾斜结构只会在一个角附近被覆盖。
-3. **方块编辑会先删除碰撞。** `invalidateAt` 会立即移除该 section 的物理体，并且只在下次刷新时重建。任何在该 section 上方的物理体都会在一个 tick 内掉进空洞。
+1. **Motion outran the cache.** A structure falling or pushed faster than
+   roughly 0.8 blocks/tick could enter a section that had never been built.
+   Physics had no collider there for up to ten ticks, so the body penetrated
+   terrain before contact could be generated.
+2. **The cap was global and first-body-wins.** `worldCollisionMaxSections` is
+   64. With the radius margin a moderately large structure already spans
+   `4 x 4 x 4 = 64` sections; the loop then stopped while iterating the first
+   body and later bodies received no terrain at all. Large or tilted
+   structures were covered only near one corner.
+3. **Block edits deleted collision first.** `invalidateAt` removed the
+   section body immediately and only rebuilt it on the next refresh. Any body
+   over that section for one tick fell through the hole.
 
-第四个较小的错误是形状保真度：每个具有非空碰撞形状的非空气方块都被折叠成一米完整立方体。因此物理体会停在台阶、地毯和雪上方的不可见立方体处，而视觉方块可能看起来与物理体相交。
+A fourth, smaller error was shape fidelity: every non-air block with a
+non-empty collision shape was collapsed into a full one-metre cube. Bodies
+therefore stopped on invisible cubes above slabs, carpets and snow, and the
+visual block could appear to intersect the body.
 
-## 当前设计
+## Current design
 
-### 目标区域
+### Wanted region
 
-`TerrainCollisionRegion`（纯逻辑，不导入 Minecraft）为每个非地形物理体计算：
+`TerrainCollisionRegion` (pure, no Minecraft imports) computes, for every
+non-terrain body:
 
 ```
 current AABB
@@ -27,67 +45,97 @@ current AABB
   + worldCollisionLookahead along gravity
 ```
 
-结果按轴封顶（`MAX_MOTION_EXPANSION = 64` 方块），因此异常速度无法请求数百万个 section。`seconds` 是 `LevelPhysics.tick` 传入的实际 `simulationDelta`，而不是硬编码的 1/20 秒。
+The result is capped per axis (`MAX_MOTION_EXPANSION = 64` blocks) so a
+corrupt velocity cannot request millions of sections. `seconds` is the actual
+`simulationDelta` passed by `LevelPhysics.tick`, not a hard-coded 1/20 s.
 
-当前 AABB 所包含的 section 会首先放入每个物理体的请求列表，然后是距离物理体最近的、按运动扩展后的 section。section 在物理体之间进行公平的轮询选择。配置的 `worldCollisionMaxSections` 是软目标：有效上限会提高到覆盖与当前 AABB 相交的所有 section，再加一份预期预算（至少八个、至多 32 个 section），最高不超过 512 的硬性安全限制。如果这仍然不够，则使用最近的 section，并记录一条限速警告。
+The current AABB sections are placed first in each body's request list, then
+the motion-expanded sections nearest the body. Sections are selected by a fair
+round-robin across bodies. The configured `worldCollisionMaxSections` is a
+soft target: the effective cap is raised to cover every section intersecting
+the current AABBs plus an anticipation budget (at least eight, at most 32
+sections), up to a hard safety limit of 512. If even that is not enough, the
+nearest sections are used and a rate-limited warning is logged.
 
-### 刷新策略
+### Refresh policy
 
-`TerrainCollisionRegion.needsRefresh` 在以下情况下返回 true：
+`TerrainCollisionRegion.needsRefresh` returns true when:
 
-- 有方块编辑排队（`invalidateAt`），
-- 某个需要的 section 缺失且其重试退避时间已过，
-- 所需集合与缓存集合不同（物理体进入了新 section），
-- 或 `worldCollisionRefreshTicks` 已过去（周期性验证/重试）。
+- a block edit is queued (`invalidateAt`),
+- a wanted section is missing and its retry backoff has elapsed,
+- the wanted set differs from the cached set (the body entered a new section),
+- or `worldCollisionRefreshTicks` elapsed (periodic verification/retry).
 
-所需集合**每个服务器 tick**都会重新计算，而不仅仅在周期性刷新时计算，因此进入新 section 会在下一次物理步进之前构建其物理体。
+The wanted set is recomputed **every server tick**, not only on the periodic
+refresh, so entering a new section builds its body before the next physics
+step.
 
-### 无删除/重建间隙
+### No remove/recreate gap
 
-方块编辑和替换会立即构建：
+Block edits and replacements are built eagerly:
 
-1. 替换 section 的物理体在物理线程上创建，
-2. 更新映射，
-3. 只有在此之后才移除旧的本地物理体。
+1. the replacement section body is created on the physics thread,
+2. the map is updated,
+3. only then is the old native body removed.
 
-如果替换体尚无法构建（区块未加载或方块状态构建失败），旧物理体保持原位并重试构建。绝不会出现某个 section 已缺失而物理体仍需要它的刷新时刻。
+If the replacement cannot be built yet (unloaded chunk or a failing block
+state), the old body stays in place and the build is retried. There is never a
+refresh in which a section is absent while a body still needs it.
 
-空的已加载 section 会被缓存，因此天空行不会被重复扫描。
+Empty loaded sections are cached, so sky rows are not rescanned.
 
-### 精确方块形状
+### Exact block shapes
 
-`TerrainSectionVolume` 将完整立方体保留在贪心合并路径上（每个大矩形体积一个盒）。非完整状态（台阶、楼梯、栅栏、雪、地毯、模组形状）会存储 `BlockState#getCollisionShape(...).toAabbs()` 返回的盒，使用绝对体素坐标。它们会作为 `VoxelCellPart` 输出，因此 Bullet 碰撞的表面与玩家看到的表面相同。形状会被限制在其所属方块内，因此模组形状无法悄悄在未跟踪的相邻 section 中引入几何。
+`TerrainSectionVolume` keeps full cubes on the greedy merged path (one box per
+large rectangular volume). Non-full states (slabs, stairs, fences, snow,
+carpets, modded shapes) store the boxes returned by
+`BlockState#getCollisionShape(...).toAabbs()` in absolute voxel coordinates.
+They are emitted as `VoxelCellPart`s, so Bullet collides with the same surface
+the player sees. Shapes are clamped to their owning block so a mod shape
+cannot silently introduce geometry in an untracked neighbour section.
 
 ### CCD
 
-`CcdMotionGuard` 在每次物理步进之前运行，并在动态物理体于预测范围内的位移超过其最小半尺寸的一半（最小 0.05 方块）时，为该物理体启用 Bullet CCD。CCD 永远不会被关闭：Bullet 的运动阈值会让静止物理体保持低开销，而再次禁用它会使单次快速 tick 永久削弱该物理体。显式配置的 CCD（`StructureDef#ccd`）会被保留。
+`CcdMotionGuard` runs before each physics advance and enables Bullet CCD on a
+dynamic body when its travel over the horizon exceeds half of its smallest
+half extent (minimum 0.05 blocks). CCD is never switched off: Bullet's motion
+threshold keeps resting bodies cheap, and disabling it again would make a
+single fast tick permanently weaken the body. Explicitly configured CCD
+(`StructureDef#ccd`) is preserved.
 
-### 坐标与原点处理
+### Coordinate and origin handling
 
-地形体素坐标是绝对方块坐标，`blockScale = 1.0`。`VoxelColliderData` 在这些体素坐标中存储其质心，而 `VoxelColliderData#toCompoundShape()` 输出相对于该质心的子盒。因此静态物理体位置就是质心本身：
+Terrain voxel coordinates are absolute block coordinates with
+`blockScale = 1.0`. `VoxelColliderData` stores its centre of mass in those
+voxel coordinates, and `VoxelColliderData#toCompoundShape()` emits child boxes
+relative to that centre. The static body position is therefore the centre of
+mass itself:
 
 ```java
 position = sectionOrigin * scale + (centerOfMass - sectionOrigin) * scale
          = centerOfMass * scale
 ```
 
-`TerrainSectionGeometry.staticBodyPosition` 实现了这一点，并由负坐标测试覆盖。`rebaseOrigin` 会以相同增量平移每个 Bullet 物理体，因此地形物理体和结构保持对齐。
+`TerrainSectionGeometry.staticBodyPosition` implements this and is covered by
+negative-coordinate tests. `rebaseOrigin` shifts every Bullet body by the same
+delta, so terrain bodies and structures remain aligned.
 
-## 配置
+## Configuration
 
-| 字段 | 默认值 | 当前含义 |
+| Field | Default | Meaning now |
 | --- | --- | --- |
-| `worldCollisionEnabled` | `true` | 总开关。禁用会移除所有地形物理体。 |
-| `worldCollisionRadius` | `8.0` | AABB 周围的静态安全边距（方块）。 |
-| `worldCollisionRefreshTicks` | `10` | 缓存的最大存活时间 / 重试间隔。区域变化和编辑会立即刷新；这不再是运动预测范围。 |
-| `worldCollisionMaxSections` | `64` | 原生地形物理体的软目标。可提高以覆盖物理体当前的 AABB（硬上限 512）。 |
-| `worldCollisionLookahead` | `32.0` | 沿重力方向的额外延伸范围，对下落结构有用。 |
+| `worldCollisionEnabled` | `true` | Master switch. Disabling removes all terrain bodies. |
+| `worldCollisionRadius` | `8.0` | Static safety margin around the AABB (blocks). |
+| `worldCollisionRefreshTicks` | `10` | Maximum age of the cache / retry interval. Region changes and edits refresh immediately; this is no longer the motion horizon. |
+| `worldCollisionMaxSections` | `64` | Soft target for native terrain bodies. May be raised to cover a body's current AABB (hard limit 512). |
+| `worldCollisionLookahead` | `32.0` | Extra reach along gravity, useful for falling structures. |
 
-`CcdMotionGuard` 没有配置项；阈值是 `physics/world/CcdMotionGuard.java` 中的常量。
+`CcdMotionGuard` has no configuration; the thresholds are constants in
+`physics/world/CcdMotionGuard.java`.
 
-## 诊断 API
+## Diagnostics API
 
-`LevelPhysics` 暴露一个不可变快照：
+`LevelPhysics` exposes an immutable snapshot:
 
 ```java
 TerrainCollisionSnapshot snapshot = physics.terrainSnapshot();
@@ -95,22 +143,25 @@ TerrainCollisionSnapshot snapshot = physics.terrainSnapshot();
 TerrainCollisionSnapshot renderSnapshot = physics.renderTerrainSnapshot();
 ```
 
-`TerrainCollisionSnapshot`（`physics/world`）包含：
+`TerrainCollisionSnapshot` (`physics/world`) contains:
 
-- `cachedSections`、`bodySections`、`emptySections`、`wantedSections`、
-  `missingSections`、`boxCount`；
-- `refreshCount`、`lastRefreshTick`、`lastRefreshReason`
-  （`"region-changed"`、`"invalidation"`、`"missing-sections"`、`"periodic"`、
-  `"ensure"`、`"never"`）；
-- `sections`：键、世界空间 section 边界、静态 `bodyId`（空缓存 section 为 `-1`）、合并 `VoxelBox` 列表和精确 `VoxelCellPart` 列表；
-- `regions`：每个非地形物理体一个条目，包含其当前 AABB、按运动扩展后的 AABB、所需/计划 section 数以及
-  `outsideTerrain`（当当前 AABB 未被完全缓存时为 true）。
+- `cachedSections`, `bodySections`, `emptySections`, `wantedSections`,
+  `missingSections`, `boxCount`;
+- `refreshCount`, `lastRefreshTick`, `lastRefreshReason`
+  (`"region-changed"`, `"invalidation"`, `"missing-sections"`, `"periodic"`,
+  `"ensure"`, `"never"`);
+- `sections`: key, world-space section bounds, static `bodyId` (`-1` for an
+  empty cached section), merged `VoxelBox` list and exact `VoxelCellPart` list;
+- `regions`: one entry per non-terrain body with its current AABB, the
+  motion-expanded AABB, required/planned section counts and
+  `outsideTerrain` (true when the current AABB is not fully cached).
 
-当物理体的 AABB 未被完全覆盖时，`TerrainCollision` 还会记录限速警告（每个物理体最多每 200 个 tick 一次）。
+`TerrainCollision` also logs a rate-limited warning (at most once per body per
+200 ticks) when a body's AABB is not fully covered.
 
-### F3+F6 `physics_terrain` 片段
+### F3+F6 `physics_terrain` snippet
 
-调试渲染器文件由另一项改动负责。要添加该图层：
+The debug renderer files are owned by another change. To add the layer:
 
 ```java
 // CrythstDebugEntries
@@ -131,30 +182,50 @@ if (all || enabled(CrythstDebugEntries.PHYSICS_TERRAIN)) {
 }
 ```
 
-绘制建议：
+Drawing suggestion:
 
-- section 边界：淡白色轮廓；空 section 无需绘制；
-- `section.boxes()`：`VoxelBox` 占据世界米、缩放为 1 时的
-  `[minX, minX + sizeX] x [minY, ...] x [minZ, ...]`；绘制为盒轮廓，每个 `bodyId` 一种颜色；
-- `section.parts()`：同上，但为非整格尺寸；使用不同颜色，以便部分碰撞形状可见；
-- `Region.expanded*`：黄色轮廓；
-- `Region.outsideTerrain`：红色轮廓，并在标签中包含 `bodyId`。
+- section bounds: faint white outline; empty sections need not be drawn;
+- `section.boxes()`: `VoxelBox` occupies
+  `[minX, minX + sizeX] x [minY, ...] x [minZ, ...]` in world metres at scale
+  1; draw as a box outline, one colour per `bodyId`;
+- `section.parts()`: same, but fractional; use a distinct colour so partial
+  collision shapes are visible;
+- `Region.expanded*`: yellow outline;
+- `Region.outsideTerrain`: red outline and include `bodyId` in the label.
 
-快照是原子替换的，因此渲染器可以直接读取；不要从渲染线程调用 `PhysicsWorld` 或 `TerrainCollision`。
+The snapshot is replaced atomically, so the renderer can read it directly; do
+not call `PhysicsWorld` or `TerrainCollision` from the render thread.
 
-## 测试
+## Tests
 
-- `TerrainCollisionRegionTest` —— AABB 到 section 集合（包括负坐标和边界）、速度/角速度/重力扩展、扩展上限、最近 section 排序、刷新策略、方块编辑失效以及 section 边界。
-- `TerrainSectionVolumeTest` —— 精确部分形状提取、多盒楼梯、完整立方体检测以及合并/部分单元的共存。
-- `TerrainSectionGeometryTest` —— 现有的地板语义以及质心 / 物理体位置测试。
-- `TerrainCollisionTest`（physics/world）—— 正负 section 的 Bullet 集成以及地形过滤。
-- `CcdMotionGuardTest` —— 快速物理体获得 CCD，静止物理体不会。
+- `TerrainCollisionRegionTest` — AABB to section set (including negative
+  coordinates and boundaries), velocity/angular/gravity expansion, expansion
+  cap, nearest-section ordering, refresh policy, block-edit invalidation, and
+  section bounds.
+- `TerrainSectionVolumeTest` — exact partial-shape extraction, multi-box
+  stairs, full-cube detection and coexistence of merged/partial cells.
+- `TerrainSectionGeometryTest` — existing floor-semantics and centre-of-mass /
+  body-position tests.
+- `TerrainCollisionTest` (physics/world) — Bullet integration for positive and
+  negative sections and terrain filtering.
+- `CcdMotionGuardTest` — fast bodies get CCD, resting bodies do not.
 
-## 限制
+## Limitations
 
-- 地形碰撞仍在服务器线程上从 `ServerLevel#getBlockState` 重建。一个大型结构在一个 tick 内进入许多新 section 可能消耗一帧时间；512 个物理体的硬上限限制了最坏情况。
-- 未完全加载的区块不贡献碰撞；物理体的 `outsideTerrain` 标志和警告会暴露这一点，而不是悄悄假装该 section 为空。
-- 碰撞依赖于超过一个方块距离之外邻居的方块，不会被 section 失效启发式跟踪；原版形状只依赖直接邻居。
-- 精确形状路径会为每个非完整方块分配一个 `VoxelCellPart` 列表。主要由完整立方体组成的地形仍走快速合并路径。
-- `UnstuckResolver` 仍是基于物理体中心的最后手段冲量；它不执行通用 OBB 去穿透。一旦地形 section 存在，正常接触路径就不需要它。
-- CCD 可防止穿透现有几何；它无法在尚未构建的 section 中创建地形物理体。每个 tick 的区域检查正是让这一窗口保持关闭的机制。
+- Terrain collision is still rebuilt from `ServerLevel#getBlockState` on the
+  server thread. A large structure entering many new sections in one tick can
+  cost a frame; the 512-body hard limit bounds the worst case.
+- Chunks that are not fully loaded contribute no collision; the body's
+  `outsideTerrain` flag and warning expose this rather than silently pretending
+  the section is empty.
+- Blocks whose collision depends on a neighbour more than one block away are
+  not tracked by the section invalidation heuristic; vanilla shapes only
+  depend on direct neighbours.
+- The exact-shape path allocates a `VoxelCellPart` list for every non-full
+  block. Terrain made mostly of full cubes keeps the fast merged path.
+- `UnstuckResolver` is still a last-resort impulse based on the body centre; it
+  does not perform general OBB de-penetration. It is not needed for the normal
+  contact path once the terrain section exists.
+- CCD prevents tunnelling through existing geometry; it cannot create a
+  terrain body in a section that has not been built. The per-tick region check
+  is what keeps that window closed.

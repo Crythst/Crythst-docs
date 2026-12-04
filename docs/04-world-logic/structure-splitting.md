@@ -1,16 +1,17 @@
-# 结构分裂
+# Structure splitting
 
-当一个物理结构被破坏成互不相连的实心块时，剩余的方块应当成为各自独立的刚体，
-而不是一个碰撞形状中包含浮空岛屿的单一物理体。实现位于：
+When a physics structure is broken into disconnected solid pieces, the remaining
+blocks should become independent rigid bodies instead of one body whose collision
+shape contains floating islands. The implementation lives in:
 
 ```
 io.mikaple.crythst.integration.minecraft.structure.split.StructureSplitter
 ```
 
-它是一个服务端线程工具。它不注册事件，也不修改任何现有包；由调用方决定何时
-分裂，以及何时移除无质量的物理体。
+It is a server-thread utility. It does not register events or change any existing
+package; the caller decides when to split and when to remove a massless body.
 
-## 公开 API
+## Public API
 
 ```java
 // Pure flood fill: deterministic, bounded, ignores air.
@@ -28,24 +29,25 @@ boolean removeIfMassless(LevelPhysics physics, PhysicsStructure original, VoxelV
 List<PhysicsStructure> splitIfNeeded(LevelPhysics physics, PhysicsStructure original, VoxelVolume volume);
 ```
 
-`Component` 暴露：
+`Component` exposes:
 
-* `bounds()` —— 组件的紧凑边界（包含式最小值，排除式最大值）；
-* `cells()` —— 按确定的 Y、Z、X 顺序排列的实心单元；
-* `boxes()` —— 供诊断使用的贪心合并后的 `VoxelBox` 列表；
-* `cellCount()`。
+* `bounds()` – tight component bounds (inclusive min, exclusive max);
+* `cells()` – solid cells in deterministic Y, then Z, then X order;
+* `boxes()` – greedy-merged `VoxelBox` list for diagnostics;
+* `cellCount()`.
 
-组件本身也按相同的确定扫描顺序返回。连通性为 **26 邻接**：面、棱和角接触都会
-让两个实心单元保留在同一个物理体中。只有在某个组件在周围各个方向上都被至少
-一个空单元分隔开时，物理体才会分裂。
+Components themselves are returned in the same deterministic scan order.
+Connectivity is **26-neighbour**: face, edge and corner contact all keep two
+solid cells in the same body. A body only splits when a component is separated
+by at least one empty cell in every surrounding direction.
 
-执行洪泛填充的范围受 `StructureSplitter.MAX_CELLS` 限制（即默认的体素碰撞体上限，
-当前包含空气在内为 4,000,000 个单元）。更大的体积会抛出 `IllegalArgumentException`，
-而不是去扫描无界的网格。
+The flood fill is limited to `StructureSplitter.MAX_CELLS` (the default voxel
+collider limit, currently 4,000,000 cells including air). Larger volumes throw an
+`IllegalArgumentException` instead of scanning an unbounded grid.
 
-## 接线
+## Wiring
 
-分裂器已经接入 `LevelPhysics.refreshStructure`：
+The splitter is already wired into `LevelPhysics.refreshStructure`:
 
 ```java
 public List<PhysicsStructure> refreshStructure(PhysicsStructure structure, VoxelVolume volume) {
@@ -54,17 +56,18 @@ public List<PhysicsStructure> refreshStructure(PhysicsStructure structure, Voxel
 }
 ```
 
-对于非空的剩余体积，每次交互编辑都会调用 `structure.reindex(volume)`，然后调用
-`physics.refreshStructure(structure, volume)`。最后一个体素 / 零质量的体积会在
-reindex（它会拒绝空体积）之前被检测到，并通过 `removeIfMassless` 移除。因此，
-refresh 会自动完成以下操作：
+For a non-empty remaining volume, every interaction edit calls
+`structure.reindex(volume)` and then
+`physics.refreshStructure(structure, volume)`. A last voxel / zero-mass volume
+is detected before reindex (which rejects empty volumes) and removed with
+`removeIfMassless`. The refresh therefore automatically:
 
-* 移除剩余总质量为零的物理体；
-* 将剩余单元按 26 邻接组件分裂为每个组件一个物理体；
-* 返回现在代表被编辑结构的那些物理体。
+* removes a body whose remaining total mass is zero;
+* splits the remaining cells into one body per 26-neighbour component;
+* returns the bodies that now represent the edited structure.
 
-当原始结构被分裂或被移除时，返回值就很重要。在这种情况下，原始的 `structure`
-会被关闭，因此调用方不得继续使用它：
+The return value matters when the original was split or removed. The original
+`structure` is closed in that case, so callers must not keep using it:
 
 ```java
 final List<PhysicsStructure> bodies =
@@ -76,68 +79,78 @@ if (bodies.size() == 1 && bodies.get(0) == structure) {
 }
 ```
 
-`StructureInteraction.breakBlock` 已经处理了这一点：它在编辑前捕获反馈点，在
-refresh 之前发出破坏反馈，并将挖掘冲量施加到中心最靠近命中点的分裂物理体上。
-`removeIfMassless` 和 `splitIfNeeded` 都是公开的，因此其他调用方可以显式使用
-同一套策略。
+`StructureInteraction.breakBlock` already handles this: it captures the feedback
+point before the edit, emits break feedback before the refresh, and applies the
+mining impulse to the split body whose centre is nearest the hit point.
+`removeIfMassless` and `splitIfNeeded` are public so other callers can use the
+same policy explicitly.
 
-## 保留的内容
+## What is preserved
 
-对于每个组件，`splitIfNeeded` 都会构建一个 `MutableVoxelVolume`，其**边界与原始
-结构相同**，并复制：
+For every component, `splitIfNeeded` builds a `MutableVoxelVolume` with the
+**same bounds as the original** and copies:
 
-* 实心标志；
-* 每个单元的 `blockMass`；
-* 每个单元的 `PhysicsMaterial`；
-* 所有归属的方块状态，包括非碰撞的逻辑方块（红石线、火把、中继器、侦测器、
-  流体），通过内部的 `StatefulVoxelVolume` 传递，以便辅助 tick 世界能立刻看到它们；
-* 待处理的方块/流体 tick，分配给拥有该 tick 位置的组件。非实心位置使用最近的
-  组件，因此中继器或流体 tick 绝不会仅仅因为没有碰撞体单元而被丢弃；
-* 来自 `StructureBlockEntityData` 的方块实体 NBT，筛选出该组件所拥有的单元。
+* solid flags;
+* per-cell `blockMass`;
+* per-cell `PhysicsMaterial`;
+* all owned block states, including non-colliding logic blocks (wire, torches,
+  repeaters, observers, fluids), carried through an internal
+  `StatefulVoxelVolume` so the auxiliary ticking level sees them immediately;
+* pending block/fluid ticks, assigned to the component that owns the tick
+  position. Non-solid positions use the nearest component, so a repeater or
+  fluid tick is never dropped merely because it has no collider cell;
+* block-entity NBT from `StructureBlockEntityData`, filtered to the cells owned
+  by that component.
 
-每个 `StructureDef` 复用：
+Each `StructureDef` reuses:
 
-* 实时的结构姿态（`original.pose()`），因此方块不会跳动；
-* 实时的物理体类型（动态、运动学或静态）；
-* 物理体材质；
-* `original.massScale()`；
-* 方块缩放；
-* 来自实时物理体的 CCD；
-* 原始结构的线速度和角速度、重力缩放以及重力覆盖。
+* the live structure pose (`original.pose()`), so blocks do not jump;
+* the live body type (dynamic, kinematic or static);
+* the body material;
+* `original.massScale()`;
+* the block scale;
+* CCD from the live body;
+* the original's linear and angular velocity, gravity scale and gravity override.
 
-新的 `PhysicsStructure` 会根据自身的碰撞体重新计算质心和惯性，因此非对称分裂
-也会自动获得正确的质心（COM）。
+The new `PhysicsStructure` recomputes the centre of mass and inertia from its own
+collider, so an asymmetric split gets the correct COM automatically.
 
-新的物理体在原始结构移除之前创建。如果任何创建失败，已部分完成的分裂会被
-关闭，并保留原始结构。
+The new bodies are created before the original is removed. If any creation fails,
+the partial splits are closed and the original is kept.
 
-## 限制
+## Limitations
 
-* **边界相同，而非紧凑边界。** 所有分裂后的体积都保留原始边界。这样能保持
-  体素/世界坐标和姿态完全一致，代价是每个分裂体积中都保留原始网格的尺寸。
-* **碰撞体选项只能部分重建。** `PhysicsStructure` 不暴露其 `VoxelColliderOptions`
-  或碰撞过滤器。分裂时使用
-  `VoxelColliderOptions.DEFAULT.withBlockScale(original.blockScale())` 和
-  `CollisionFilter.DEFAULT`；阻尼被重置为零。因此贪心合并、合并材质和自定义
-  过滤器无法被精确沿用。但最终的碰撞表面和质量仍然正确。
-* **方块实体 NBT。** NBT 按单元归属进行拆分；位于非实心位置的方块实体（例如
-  告示牌或悬挂方块）会跟随最近的组件，而不会被丢弃。
-* **零质量单元。** 对于非正数的已存储质量，`MutableVoxelVolume.blockMass` 会回退
-  到 1000 kg。整体零质量的物理体仍会在复制前被检测并移除，但正质量物理体内部
-  的单个零质量单元会按可变体积的默认值复制。
-* **确定性依赖于每个体积的内容。** 结果不依赖于哈希迭代顺序，但调用方仍必须在
-  服务端线程上运行；方块状态和边表是同步映射，而不是事务。
+* **Same bounds, not tight bounds.** All split volumes keep the original bounds.
+  This keeps voxel/world coordinates and the pose identical, at the cost of
+  retaining the original grid dimensions in each split volume.
+* **Collider options are partly reconstructed.** `PhysicsStructure` does not
+  expose its `VoxelColliderOptions` or collision filter. The split uses
+  `VoxelColliderOptions.DEFAULT.withBlockScale(original.blockScale())` and
+  `CollisionFilter.DEFAULT`; damping is reset to zero. Greedy merge, merged
+  materials and a custom filter are therefore not carried over exactly. The
+  resulting collision surface and mass are still correct.
+* **Block-entity NBT.** NBT is split by cell ownership; a block entity at a
+  non-solid position (for example a sign or hanging block) follows the nearest
+  component instead of being dropped.
+* **Zero-mass cells.** `MutableVoxelVolume.blockMass` falls back to 1000 kg for
+  non-positive stored mass. A whole body with zero mass is still detected and
+  removed before copying, but an individual zero-mass cell inside a positive-mass
+  body is copied as the mutable-volume default.
+* **Determinism is per volume content.** Results do not depend on hash iteration,
+  but callers must still run on the server thread; block states and side tables
+  are synchronized maps, not a transaction.
 
-## 测试
+## Tests
 
 `src/test/java/io/mikaple/crythst/integration/minecraft/structure/split/StructureSplitterTest.java`
-包含不启动 Minecraft 服务器的纯测试：
+contains pure tests that do not start a Minecraft server:
 
-* 一个完整立方体是一个组件；
-* 两个分离的岛屿按确定顺序成为两个组件；
-* 对角和仅角接触的方块保持在同一个物理体中；
-* 连通的 L 形是一个组件，并具有多个合并后的盒子；
-* 仅含空气的体积不产生任何组件；
-* 空体积和零质量体积会被报告为无质量；
-* 实心和非实心逻辑单元上的 tick 都会进入正确的组件，并保留延迟/优先级/顺序；
-* 未解析（空气）单元会以确定方式回退到最近的组件。
+* one full cube is one component;
+* two separated islands become two components in deterministic order;
+* diagonal and corner-only contact keeps blocks in one body;
+* a connected L shape is one component with multiple merged boxes;
+* air-only volumes produce no components;
+* empty and zero-mass volumes are reported massless;
+* ticks on both solid and non-solid logic cells go to the correct component,
+  preserving delay/priority/order;
+* unresolved (air) cells fall back to the nearest component deterministically.

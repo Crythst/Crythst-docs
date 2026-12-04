@@ -1,109 +1,109 @@
-# 无缝传送门复刻路线指南
+# Seamless Portal Replication Roadmap Guide
 
-> 状态：设计指导（2026-11-22）  
-> 适用：Crythst 0.1.0 / Minecraft 26.3 / Fabric  
-> 关联：[沉浸式传送门 v1](immersive-portal.md)（当前实现）、[TODO](https://github.com/Crythst/Crythst-lib/blob/main/TODO.md)、[架构](../09-advanced/architecture.md)
+> Status: design guidance (2026-11-22)  
+> Applies to: Crythst 0.1.0 / Minecraft 26.3 / Fabric  
+> Related: [Immersive Portal v1](immersive-portal.md) (current implementation), [TODO](https://github.com/Crythst/Crythst-lib/blob/main/TODO.md), [Architecture](../09-advanced/architecture.md)
 
-## 0. 先看结论
+## 0. Start with the Conclusion
 
-当前 `physics.portal` + `client.render.portal` 的实现**不是一个 SeamlessPortals 复刻**，而是：
+The current `physics.portal` + `client.render.portal` implementation **is not a SeamlessPortals replica**; it is:
 
-> 离屏渲染目标世界 → 把结果当纹理贴到一个四边形上 → 在 tick 末尾把实体 teleport 过去。
+> Render the target world offscreen → apply the result as a texture to a quad → teleport the entity at the end of the tick.
 
-它适合做“传送门形状的实时监控画面 + 传送器”，但无法达到无缝传送门的核心体验：
+It works well as a "portal-shaped live monitor view + teleporter", but it cannot achieve the core experience of a seamless portal:
 
-- 没有逐像素洞口（stencil / mask）；
-- 没有每帧正确视差（纹理只有 2–10 Hz）；
-- 没有相机连续穿越（服务端 tick teleport）；
-- 没有递归、多人、移动传送门、跨维度渲染；
-- 目标世界必须落在主相机 `ViewArea` 内，否则只剩雾色；
-- UV 在靠近平面时会严重溢出，再被 `clamp` 成拉伸/白块。
+- No per-pixel opening (stencil / mask);
+- No correct per-frame parallax (the texture is only 2–10 Hz);
+- No continuous camera crossing (teleport at the server tick);
+- No recursion, multiplayer, moving portals, or cross-dimension rendering;
+- The target world must fall within the main camera's `ViewArea`, otherwise only fog color remains;
+- UVs overflow severely when close to the plane and are then `clamp`ed into stretching/white blocks.
 
-**本指南的决策：停止在离屏纹理路线上继续打补丁。**  
-如果目标是复刻 SeamlessPortals，需要把传送门重新实现成**世界空间渲染变换**，而不是一个带纹理的物体。
-
----
-
-## 1. 目标与非目标
-
-### 1.1 目标
-
-做一个真正的无缝传送门：
-
-1. 从入口看过去，目标世界**每帧**按当前相机实时渲染。
-2. 玩家/实体穿过平面时，位置、速度、视角、重力方向连续，不出现“瞬移感”。
-3. 支持任意形状洞口（至少矩形 + 多边形）、任意朝向。
-4. 支持移动传送门（挂在物理结构上）。
-5. 支持同维度、跨维度、多人。
-6. 至少递归 2 层（目标世界里还能看到另一个传送门）。
-7. 与现有渲染管线、Sodium/Iris、实体/方块实体/粒子/雾/天空兼容。
-8. 性能与“洞口像素数”相关，而不是每帧重画整个目标世界。
-
-### 1.2 非目标（本阶段不要做）
-
-- 不再优化 `PortalOffscreenPass` 的捕获频率/分辨率来“接近无缝”。
-- 不把 `PortalSurfaceRenderer` 的 quad 修得更漂亮。
-- 不把传送门继续绑在 `LevelPhysics` / 辅助 void level 上。
-- 不要求第一版就支持所有模组；先保证原版 + 一个 shaderpack 场景。
+**Decision of this guide: stop patching the offscreen-texture route.**  
+If the goal is to replicate SeamlessPortals, the portal must be reimplemented as a **world-space rendering transform**, not a textured object.
 
 ---
 
-## 2. 当前实现的边界（为什么修不动）
+## 1. Goals and Non-Goals
 
-| 现状 | 直接后果 |
+### 1.1 Goals
+
+Build a truly seamless portal:
+
+1. Looking through the entrance, the target world is rendered live **every frame** from the current camera.
+2. When the player/entity crosses the plane, position, velocity, view direction, and gravity direction stay continuous, with no "teleport feeling".
+3. Support arbitrary opening shapes (at least rectangles + polygons) and arbitrary orientations.
+4. Support moving portals (mounted on physics structures).
+5. Support same-dimension, cross-dimension, and multiplayer.
+6. At least 2 levels of recursion (another portal can be seen inside the target world).
+7. Compatible with the existing rendering pipeline, Sodium/Iris, entities/block entities/particles/fog/sky.
+8. Performance scales with "the number of opening pixels", rather than redrawing the entire target world every frame.
+
+### 1.2 Non-Goals (Do Not Do These at This Stage)
+
+- Do not further optimize `PortalOffscreenPass`'s capture rate/resolution to "approach seamless".
+- Do not make `PortalSurfaceRenderer`'s quad prettier.
+- Do not keep binding portals to `LevelPhysics` / the auxiliary void level.
+- Do not require the first version to support all mods; first guarantee vanilla + one shaderpack scenario.
+
+---
+
+## 2. Boundaries of the Current Implementation (Why It Cannot Be Fixed)
+
+| Current state | Direct consequence |
 |---|---|
-| 每个 portal 一个 `TextureTarget` | 只记录“某个相机某一刻”的画面，移动视角没有新信息 |
-| 捕获间隔 100–500ms | 2–10 FPS，明显延迟/抖动 |
-| 表面是矩形 quad | 不能做非矩形洞口、逐像素裁剪、边缘遮挡 |
-| 只在主相机 `ViewArea` 内找 section | 目标在渲染距离外/未加载时只剩雾色 |
-| 捕获用主相机 fog color 清屏 | 目标为空时就是白/雾色四边形 |
-| UV 溢出后 `clamp` | 近平面/相机贴近时整块拉伸、糊成白色 |
-| 穿越在 `END_SERVER_TICK` teleport | 无法消除瞬移感，依赖淡入淡出遮盖 |
-| 没有 portal 网络包 | 多人客户端看不到传送门 |
-| 物理世界按维度独立 | 跨维度结构/物理体不可行 |
+| One `TextureTarget` per portal | Only records "a certain camera at a certain moment"; moving the view adds no new information |
+| Capture interval 100–500 ms | 2–10 FPS, obvious latency/jitter |
+| Surface is a rectangular quad | Cannot do non-rectangular openings, per-pixel clipping, or edge occlusion |
+| Sections are only found within the main camera's `ViewArea` | When the target is beyond render distance/not loaded, only fog color remains |
+| Capture clears with the main camera's fog color | When the target is empty, it is a white/fog-colored quad |
+| `clamp` after UV overflow | When the camera is near the plane/close, the whole thing stretches and blurs into white |
+| Crossing teleports at `END_SERVER_TICK` | Cannot eliminate the teleport feeling; relies on fade-in/fade-out to mask it |
+| No portal network packets | Multiplayer clients cannot see portals |
+| Physics world is per-dimension | Cross-dimension structures/physics bodies are infeasible |
 
-仓库自身也承认这些限制：`08-portals/immersive-portal.md` §9 和 `TODO.md` 的验收标准大量仍是 `[~]`。这不是“再修一个 bug”能跨过的差距。
-
----
-
-## 3. 架构决策（ADR）
-
-### ADR-1：传送门是“世界渲染变换”，不是“带纹理的物体”
-
-**决策：** 每帧用入口到出口的刚体变换 `T` 构造传送门相机，并把目标世界直接画进当前帧 framebuffer，用 stencil/mask 限制在洞口内。
-
-**理由：**
-
-- 只有每帧重画，才有正确视差、深度、遮挡、实体运动。
-- 纹理方案的所有限制都是这个错误抽象的必然结果。
-
-**后果：**
-
-- 需要深入 `LevelExtractor` / `LevelRenderer` / framegraph。
-- 需要处理目标相机的 render state、可见 section、实体、BE、天空、粒子、雾。
-- 不能再只依赖 `BEFORE_GIZMOS` 的一个 quad 提交点。
+The repository itself acknowledges these limitations: `08-portals/immersive-portal.md` §9 and the acceptance criteria in `TODO.md` are still largely `[~]`. This is not a gap that "fixing one more bug" can bridge.
 
 ---
 
-### ADR-2：目标世界必须在同一帧、同一 FBO 中绘制
+## 3. Architecture Decisions (ADR)
 
-**决策：** 目标世界绘制发生在主 pass 内部，绑定主 color+depth，而不是独立离屏 target。
+### ADR-1: A portal is a "world rendering transform", not a "textured object"
 
-**理由：**
+**Decision:** Every frame, construct a portal camera from the entrance-to-exit rigid transform `T`, and draw the target world directly into the current frame's framebuffer, restricted to the opening using stencil/mask.
 
-- 共享 depth 才能正确处理“洞口前后的遮挡”。
-- 同一 FBO 才能使用 stencil，且递归层数可以通过 stencil 值叠加。
-- 避免“纹理采样 → 四边形”的额外模糊/延迟/状态隔离问题。
+**Reasoning:**
 
-**注意：**
+- Only redrawing every frame gives correct parallax, depth, occlusion, and entity motion.
+- All the limitations of the texture approach are the inevitable result of this wrong abstraction.
 
-- 26.3 的渲染是 render-state extraction + framegraph；不能简单地把 `LevelRenderer.render` 再调用一次就完事。
-- 需要为目标相机单独 extract 一份 `LevelRenderState`（或等价结构），尤其是：
+**Consequences:**
+
+- Requires going deep into `LevelExtractor` / `LevelRenderer` / framegraph.
+- Requires handling the target camera's render state, visible sections, entities, BEs, sky, particles, and fog.
+- Can no longer rely on a single quad submission point at `BEFORE_GIZMOS`.
+
+---
+
+### ADR-2: The target world must be drawn in the same frame and the same FBO
+
+**Decision:** Target world drawing happens inside the main pass, binding the main color+depth, rather than an independent offscreen target.
+
+**Reasoning:**
+
+- Sharing depth is required to correctly handle "occlusion before and after the opening".
+- Only the same FBO allows using stencil, and recursion levels can be accumulated through stencil values.
+- Avoids the extra blur/latency/state-isolation problems of "texture sampling → quad".
+
+**Notes:**
+
+- 26.3 rendering is render-state extraction + framegraph; you cannot simply call `LevelRenderer.render` again and be done.
+- You need to extract a separate `LevelRenderState` (or equivalent structure) for the target camera, especially:
   - `visibleSections` / `nearbyVisibleSections`
-  - 可见实体、方块实体
-  - 天空、云、天气、粒子
+  - Visible entities, block entities
+  - Sky, clouds, weather, particles
   - camera/frustum/projection
-- 参考实现路径（只读学习，不要直接复制到 MIT 项目）：
+- Reference implementation paths (read-only study; do not copy directly into an MIT project):
   - `qouteall/imm_ptl/core/render/renderer/RendererUsingStencil.java`
   - `qouteall/imm_ptl/core/render/FrontClipping.java`
   - `qouteall/imm_ptl/core/render/ViewAreaRenderer.java`
@@ -112,47 +112,47 @@
 
 ---
 
-### ADR-3：服务端权威 + 客户端连续
+### ADR-3: Server authoritative + client continuous
 
-**决策：**
+**Decision:**
 
-- 客户端负责相机和移动的连续预测；
-- 服务端负责最终穿越判定、位置校正和状态同步；
-- 穿越不是“过线后 teleport”，而是“相机继续沿变换后的空间移动，服务端确认后校正”。
+- The client handles continuous prediction of the camera and movement;
+- The server handles the final crossing determination, position correction, and state sync;
+- Crossing is not "teleport after crossing the line", but "the camera continues moving through the transformed space, corrected after server confirmation".
 
-**理由：**
+**Reasoning:**
 
-- 只有服务端 tick 末 teleport，必然有一帧以上的跳变。
-- 淡入淡出只能遮住问题，不能解决问题。
-
----
-
-### ADR-4：传送门独立于物理/void level
-
-**决策：** 传送门属于 level/render/world 层；`PhysicsStructure` 只提供“可选的运动平台/移动 portal 载体”。
-
-**理由：**
-
-- 当前 `LevelPhysics` 是每维度一个物理世界，跨维度天然冲突。
-- 辅助 void level 是方块逻辑副本，不是可渲染的目标世界视图。
-- 把 portal 绑在物理结构上，会把两个复杂系统的生命周期耦合在一起。
+- Teleporting only at the end of the server tick necessarily has a jump of one frame or more.
+- Fade-in/fade-out can only mask the problem, not solve it.
 
 ---
 
-### ADR-5：许可证与来源
+### ADR-4: Portals are independent of physics/void level
 
-**决策：** 先做许可证审计，再决定“参考架构”还是“复用代码”。
+**Decision:** Portals belong to the level/render/world layer; `PhysicsStructure` only provides an "optional moving platform/moving portal carrier".
 
-- SeamlessPortals 仓库根 `LICENSE` 是 Apache-2.0，但其中包含 qouteall/Immersive Portals 谱系代码；不要假设整个仓库可以整体改成 MIT。
-- 如果只学习算法/架构，自己重写，保持 MIT。
-- 如果直接复用文件，保留版权与许可声明，并按 Apache-2.0 做合规处理。
-- 本文不构成法律意见。
+**Reasoning:**
+
+- The current `LevelPhysics` is one physics world per dimension, which naturally conflicts across dimensions.
+- The auxiliary void level is a block-logic copy, not a renderable target world view.
+- Binding portals to physics structures couples the lifecycles of two complex systems.
 
 ---
 
-## 4. 目标架构
+### ADR-5: Licensing and Provenance
 
-### 4.1 模块划分
+**Decision:** Do a license audit first, then decide between "reference architecture" and "reuse code".
+
+- The SeamlessPortals repository root `LICENSE` is Apache-2.0, but it contains code from the qouteall/Immersive Portals lineage; do not assume the entire repository can be relicensed to MIT as a whole.
+- If you only study the algorithms/architecture and rewrite it yourself, stay MIT.
+- If you reuse files directly, retain copyright and license notices and handle compliance according to Apache-2.0.
+- This article does not constitute legal advice.
+
+---
+
+## 4. Target Architecture
+
+### 4.1 Module Breakdown
 
 ```text
 physics/portal/
@@ -175,7 +175,7 @@ physics/portal/network/
   ClientPortalCache    渲染线程只读快照
 ```
 
-### 4.2 数据模型（示意）
+### 4.2 Data Model (Illustrative)
 
 ```java
 public record PortalShape(
@@ -204,16 +204,16 @@ public interface PortalTransform {
 }
 ```
 
-关键约束：
+Key constraints:
 
-- `normal = right × up`，局部坐标 `z` 沿 normal。
-- 入口到出口的旋转满足：
+- `normal = right × up`, local `z` is along normal.
+- The entrance-to-exit rotation satisfies:
   - `Q * nA = -nB`
   - `Q * uA = uB`
   - `Q * rA = -rB`
-- 进入速度 `-nA` 映射到 `+nB`，从出口外侧离开。
+- Entrance velocity `-nA` maps to `+nB`, exiting from the outer side of the exit.
 
-### 4.3 渲染流程（26.3）
+### 4.3 Rendering Flow (26.3)
 
 ```text
 主帧:
@@ -234,15 +234,15 @@ public interface PortalTransform {
   draw main HUD / gizmos
 ```
 
-要点：
+Key points:
 
-1. **不要复用主相机的 `LevelRenderState`**。必须为目标相机提取目标世界状态。
-2. **不要移动共享 `ViewArea`**。26.3 的 section storage 会因中心变化 reset mesh；目标相机需要自己的可见集合/存储视图。
-3. **近平面裁剪**：使用入口平面作为 clip plane，避免看到出口背后的几何；相机贴近平面时不能整块消失。
-4. **递归**：stencil 值按层递增；嵌套 portal 绘制前检查当前层数，超过上限回退。
-5. **目标世界可见性**：目标端必须在客户端已加载；需要 chunk ticket / 加载策略，而不是“主相机 ViewArea 里有就有”。
+1. **Do not reuse the main camera's `LevelRenderState`**. You must extract the target world state for the target camera.
+2. **Do not move the shared `ViewArea`**. In 26.3, section storage resets meshes when the center changes; the target camera needs its own visible set/storage view.
+3. **Near-plane clipping**: use the entrance plane as the clip plane to avoid seeing geometry behind the exit; when the camera is close to the plane, it must not disappear entirely.
+4. **Recursion**: stencil values increase per layer; check the current layer count before drawing nested portals and fall back when exceeding the limit.
+5. **Target world visibility**: the target side must already be loaded on the client; you need a chunk ticket / loading strategy, not "if it is in the main camera's ViewArea, it is there".
 
-### 4.4 相机与穿越
+### 4.4 Camera and Crossing
 
 ```text
 客户端每帧:
@@ -257,17 +257,17 @@ public interface PortalTransform {
       send correction if client diverged
 ```
 
-必须处理：
+Must handle:
 
-- 玩家、普通实体、掉落物、箭、载具、乘客、拴绳；
-- 高速投射物：线段扫掠（CCD），不能只采样起点/终点；
-- 骑乘：乘客随载具一起变换；
-- 自定义重力：用 `T` 同时变换 `up`，不要只转 yaw/pitch；
-- 防止出口立即回穿：10 tick 冷却 + 出口侧偏移/速度方向判定。
+- Players, ordinary entities, dropped items, arrows, vehicles, passengers, leashes;
+- High-speed projectiles: line-segment sweep (CCD), not just sampling the start/end points;
+- Riding: passengers transform together with the vehicle;
+- Custom gravity: use `T` to transform `up` at the same time, not just yaw/pitch;
+- Prevent immediate re-entry at the exit: 10 tick cooldown + exit-side offset/velocity direction check.
 
-### 4.5 网络
+### 4.5 Networking
 
-最小包集：
+Minimal packet set:
 
 ```text
 S2C PortalDefinition  (id, dimension, shape, link, version)
@@ -276,166 +276,166 @@ S2C PortalRemove      (id)
 S2C PortalPoseUpdate  (id, pose, tick)   // 移动传送门
 ```
 
-客户端只读缓存，渲染线程不碰服务器对象。  
-跨维度目标需要服务端发送目标维度信息并保持目标 chunk 加载。
+The client has a read-only cache; the render thread never touches server objects.  
+Cross-dimension targets require the server to send target dimension information and keep the target chunks loaded.
 
 ---
 
-## 5. 从当前代码迁移
+## 5. Migrating from the Current Code
 
-### 5.1 保留
+### 5.1 Keep
 
-| 文件 | 处理 |
+| File | Handling |
 |---|---|
-| `physics/portal/PortalPlane.java` | 保留数学，扩展为 `PortalShape`（多边形） |
-| `physics/portal/PortalTransform.java` | 保留，补 inverse/速度/角速度测试 |
-| `physics/portal/PortalSavedData.java` | 保留持久化，补版本迁移 |
-| `physics/portal/PortalManager.java` | 保留注册表，拆分服务端/客户端 |
-| `physics/portal/Portal.java` | 保留实体模型 |
-| `integration/fabric/portal/PortalCommand.java` | 保留命令，补显式坐标/朝向创建 |
-| `physics/portal/PortalCrossing.java` | 保留为数学工具；服务端/客户端语义重写 |
+| `physics/portal/PortalPlane.java` | Keep the math, extend to `PortalShape` (polygon) |
+| `physics/portal/PortalTransform.java` | Keep, add inverse/velocity/angular velocity tests |
+| `physics/portal/PortalSavedData.java` | Keep persistence, add version migration |
+| `physics/portal/PortalManager.java` | Keep the registry, split server/client |
+| `physics/portal/Portal.java` | Keep the entity model |
+| `integration/fabric/portal/PortalCommand.java` | Keep the command, add explicit coordinate/orientation creation |
+| `physics/portal/PortalCrossing.java` | Keep as a math utility; rewrite server/client semantics |
 
-### 5.2 替换
+### 5.2 Replace
 
-| 文件 | 原因 |
+| File | Reason |
 |---|---|
-| `client/render/portal/PortalOffscreenPass.java` | 离屏 pass 整体移除 |
-| `client/render/portal/PortalViewTarget.java` | 不再需要每 portal 离屏纹理 |
-| `client/render/portal/PortalViewTexture.java` | 不再把 RenderTarget 包成纹理 |
-| `client/render/portal/PortalSurfaceRenderer.java` | 改为 stencil/mask 洞口绘制 |
-| `client/render/portal/PortalRenderManager.java` | 改为 `PortalRenderPass` |
-| `client/render/portal/PortalCaptureMixins` | 改为目标相机 extract 钩子 |
-| `client/render/portal/PortalSectionVisibility.java` | 改为目标相机专属可见性 |
-| `client/render/portal/PortalTeleportFade.java` | 连续穿越后删除/降为调试 |
-| `physics/portal/PortalTeleporter.java` | 重写穿越语义，不再 tick 末 teleport 为主路径 |
+| `client/render/portal/PortalOffscreenPass.java` | Remove the offscreen pass entirely |
+| `client/render/portal/PortalViewTarget.java` | No longer need a per-portal offscreen texture |
+| `client/render/portal/PortalViewTexture.java` | No longer wrap a RenderTarget as a texture |
+| `client/render/portal/PortalSurfaceRenderer.java` | Change to stencil/mask opening drawing |
+| `client/render/portal/PortalRenderManager.java` | Change to `PortalRenderPass` |
+| `client/render/portal/PortalCaptureMixins` | Change to target camera extract hooks |
+| `client/render/portal/PortalSectionVisibility.java` | Change to target-camera-only visibility |
+| `client/render/portal/PortalTeleportFade.java` | Delete/downgrade to debug after continuous crossing |
+| `physics/portal/PortalTeleporter.java` | Rewrite crossing semantics; no longer use end-of-tick teleport as the primary path |
 
-### 5.3 新增
+### 5.3 Add
 
 - `PortalShape` / `PortalMask` / `PortalRenderPass`
-- `PortalVisibility`（目标相机 section/entity/BE 提取）
-- `PortalClip`（齐次近平面裁剪）
+- `PortalVisibility` (target camera section/entity/BE extraction)
+- `PortalClip` (homogeneous near-plane clipping)
 - `physics/portal/network/*`
-- 游戏内自动测试与截图回归。
+- In-game automated tests and screenshot regression.
 
 ---
 
-## 6. 里程碑（每步都要有退出条件）
+## 6. Milestones (Each Step Must Have Exit Criteria)
 
-### M0：冻结与基线
+### M0: Freeze and Baseline
 
-- 停止在离屏路径上加功能；只修崩溃。
-- 记录当前基线：1080p 单 portal 的帧时间、捕获时间、截图。
-- 完成许可证/来源审计。
+- Stop adding features to the offscreen path; only fix crashes.
+- Record the current baseline: 1080p single-portal frame time, capture time, screenshots.
+- Complete the license/provenance audit.
 
-**退出：** 基线数据 + 明确“要替换哪些文件”。
+**Exit:** Baseline data + a clear "which files to replace".
 
-### M1：形状与变换
+### M1: Shapes and Transforms
 
-- `PortalShape` 支持矩形 + 多边形。
-- `PortalTransform` 完整单测：点/方向/四元数/速度/角速度/双向往返。
-- 客户端只画洞口线框，不做目标世界。
+- `PortalShape` supports rectangles + polygons.
+- Full unit tests for `PortalTransform`: point/direction/quaternion/velocity/angular velocity/bidirectional round trip.
+- The client only draws the opening wireframe, not the target world.
 
-**退出：** 入口/出口任意朝向下，线框位置、法线、变换一致。
+**Exit:** Under arbitrary entrance/exit orientations, wireframe position, normal, and transform are consistent.
 
-### M2：单 portal 直接渲染（同维度）
+### M2: Direct Single-Portal Rendering (Same Dimension)
 
-- 主 pass 内用 `T(camera)` 渲染目标世界。
-- stencil 写入洞口 + 深度清理 + `EQUAL` 绘制。
-- 近平面裁剪。
-- 目标相机独立可见性；不移动主 `ViewArea`。
-- 删除离屏纹理路径。
+- Render the target world using `T(camera)` inside the main pass.
+- Stencil write of the opening + depth clear + `EQUAL` drawing.
+- Near-plane clipping.
+- Independent target camera visibility; do not move the main `ViewArea`.
+- Remove the offscreen texture path.
 
-**退出：**
+**Exit:**
 
-- 玩家左右移动时，透过洞口看到正确视差；
-- 目标端地形/实体/BE/天空/雾正确；
-- 洞口外完全不受影响；
-- 单 portal 1080p 增量成本 < 3ms（目标值，按机器调整）。
+- When the player moves left and right, the correct parallax is seen through the opening;
+- Target-side terrain/entities/BE/sky/fog are correct;
+- Outside the opening is completely unaffected;
+- Single-portal 1080p incremental cost < 3 ms (target value, adjusted per machine).
 
-### M3：玩家连续穿越（同维度）
+### M3: Continuous Player Crossing (Same Dimension)
 
-- 客户端相机连续进入目标空间；
-- 服务端权威校正，不再依赖黑屏；
-- `xo/yo/zo`、速度、fallDistance、onGround、yaw/pitch 正确；
-- 冷却与出口防回穿。
+- The client camera continuously enters the target space;
+- Server-authoritative correction, no longer relying on a black screen;
+- `xo/yo/zo`, velocity, fallDistance, onGround, yaw/pitch are correct;
+- Cooldown and exit anti-reentry.
 
-**退出：** 录屏中相机无跳变；高速/慢速/斜向/后退穿门都连续。
+**Exit:** In screen recordings the camera has no jump; high-speed/slow/oblique/backward portal crossings are all continuous.
 
-### M4：实体与移动 portal
+### M4: Entities and Moving Portals
 
-- 普通实体、掉落物、箭（CCD）、载具、乘客、拴绳。
-- 移动 portal：`PortalShape` 跟随 `PhysicsStructure` 的插值 pose。
-- 结构/刚体穿越（同维度）。
+- Ordinary entities, dropped items, arrows (CCD), vehicles, passengers, leashes.
+- Moving portals: `PortalShape` follows the `PhysicsStructure`'s interpolated pose.
+- Structure/rigid-body crossing (same dimension).
 
-**退出：** 移动平台上穿门不抖、不卡、不丢失速度。
+**Exit:** Crossing portals on a moving platform does not jitter, stall, or lose velocity.
 
-### M5：多人 + 跨维度 + 递归 2
+### M5: Multiplayer + Cross-Dimension + Recursion 2
 
-- S2C portal 定义/链接/移除/pose。
-- 跨维度目标 world view + chunk ticket。
-- stencil 递归 2 层。
-- 客户端只读快照。
+- S2C portal definition/link/removal/pose.
+- Cross-dimension target world view + chunk ticket.
+- Stencil recursion 2 layers.
+- Client read-only snapshots.
 
-**退出：** 专用服务器 + 2 客户端；双方看到同一 portal；跨维度穿门不崩。
+**Exit:** Dedicated server + 2 clients; both see the same portal; cross-dimension portal traversal does not crash.
 
-### M6：兼容与性能
+### M6: Compatibility and Performance
 
-- Sodium/Iris/shaderpack 基本兼容。
-- 半透明、阴影、粒子、天气、雾。
-- 性能剖析：洞口像素成本、section 提取、状态切换。
-- 回归测试与截图对比。
+- Basic Sodium/Iris/shaderpack compatibility.
+- Translucency, shadows, particles, weather, fog.
+- Performance profiling: opening pixel cost, section extraction, state switching.
+- Regression tests and screenshot comparison.
 
-**退出：** 目标场景下无明显闪烁、漏光、深度错误；性能预算达标。
+**Exit:** In the target scenario there is no obvious flicker, light leak, or depth error; the performance budget is met.
 
 ---
 
-## 7. 测试计划
+## 7. Test Plan
 
-### 7.1 单元测试（保留并扩展）
+### 7.1 Unit Tests (Keep and Extend)
 
-- `PortalTransformTest`：往返、逆变换、速度/角速度、任意朝向。
-- `PortalShapeTest`：多边形包含、边界、退化形状。
-- `PortalCrossingTest`：慢速/高速/反向/擦边。
-- `PortalPersistenceTest`：版本迁移、损坏数据。
+- `PortalTransformTest`: round trip, inverse transform, velocity/angular velocity, arbitrary orientations.
+- `PortalShapeTest`: polygon containment, boundaries, degenerate shapes.
+- `PortalCrossingTest`: slow/fast/reverse/grazing.
+- `PortalPersistenceTest`: version migration, corrupt data.
 
-### 7.2 游戏内自动测试
+### 7.2 In-Game Automated Tests
 
-用 Fabric client gametest 或脚本化 `runClient`：
+Use Fabric client gametest or a scripted `runClient`:
 
-1. 创建 A/B 两个 portal，固定位置与朝向。
-2. 相机从 A 前 5 格移动到 A 后 5 格，逐帧记录相机位置。
-3. 断言：
-   - 穿越前后位置连续（无 > 0.5 格跳变）；
-   - 速度方向按 `T` 变换；
-   - 洞口内截图包含目标端独有方块；
-   - 洞口外像素不变。
-4. 递归 2 层：目标世界再放一个 portal，断言第二层可见。
-5. 性能：固定场景跑 600 帧，记录 1% low / 平均帧时间。
+1. Create two portals A/B with fixed positions and orientations.
+2. Move the camera from 5 blocks in front of A to 5 blocks behind A, recording the camera position per frame.
+3. Assert:
+   - Position is continuous before and after crossing (no jump > 0.5 blocks);
+   - Velocity direction is transformed by `T`;
+   - The screenshot inside the opening contains blocks unique to the target side;
+   - Pixels outside the opening are unchanged.
+4. Recursion 2 layers: place another portal in the target world and assert the second layer is visible.
+5. Performance: run 600 frames in a fixed scenario and record 1% low / average frame time.
 
-### 7.3 视觉回归
+### 7.3 Visual Regression
 
-- 每个里程碑保存一组固定机位截图：
-  - 正对、斜视、贴近、穿过瞬间、洞口边缘。
-- 对比目标端独有颜色/图案，避免“白块也算通过”。
+- Save a set of fixed-camera screenshots per milestone:
+  - Facing directly, oblique view, close up, crossing moment, opening edge.
+- Compare target-side unique colors/patterns, to avoid "a white block also counts as passing".
 
-### 7.4 失败模式检查表
+### 7.4 Failure Mode Checklist
 
-| 现象 | 优先检查 |
+| Symptom | Check first |
 |---|---|
-| 白块/雾色 | 目标世界是否加载；目标相机可见性；clear color；是否根本没画目标 |
-| 黑块 | stencil 是否写入；FBO 是否绑定；depth test；color mask |
-| 拉伸/糊 | UV/投影矩阵；近平面裁剪；是否仍在用旧纹理重投影 |
-| 洞口漏光 | stencil 测试/深度清理；clip plane |
-| 目标世界出现在洞口外 | stencil 未生效 / FBO 切换错误 |
-| 递归闪烁 | stencil 层管理；捕获/绘制顺序 |
-| 穿门跳变 | 客户端预测；服务端校正；`xo/yo/zo` |
-| 目标世界卡顿 | 是否每帧重提取全量 section；是否移动了共享 ViewArea |
+| White block/fog color | Whether the target world is loaded; target camera visibility; clear color; whether the target is drawn at all |
+| Black block | Whether stencil is written; whether the FBO is bound; depth test; color mask |
+| Stretching/blur | UV/projection matrix; near-plane clipping; whether the old texture reprojection is still used |
+| Light leak at the opening | Stencil test/depth clear; clip plane |
+| Target world appears outside the opening | Stencil not taking effect / FBO switching error |
+| Recursion flicker | Stencil layer management; capture/draw order |
+| Portal traversal jump | Client prediction; server correction; `xo/yo/zo` |
+| Target world stutter | Whether all sections are re-extracted every frame; whether the shared ViewArea was moved |
 
 ---
 
-## 8. 调试与开关（建议）
+## 8. Debugging and Switches (Suggested)
 
-保留/新增：
+Keep/add:
 
 ```text
 -Dcrythst.portal.render=false          关闭 portal 渲染
@@ -446,7 +446,7 @@ S2C PortalPoseUpdate  (id, pose, tick)   // 移动传送门
 -Dcrythst.portal.trace=true            每帧输出 portal pass 时间/层数
 ```
 
-日志每次只输出一条聚合行，避免刷屏：
+Log only one aggregated line at a time to avoid log spam:
 
 ```text
 [portal] visible=2 layer=1 sections=... extract=...ms draw=...ms total=...ms
@@ -454,28 +454,28 @@ S2C PortalPoseUpdate  (id, pose, tick)   // 移动传送门
 
 ---
 
-## 9. 风险
+## 9. Risks
 
-1. **26.3 render-state extraction 变化快**：目标相机 extract 是最大不确定项；先做最小可用版本，再补实体/BE/粒子。
-2. **Sodium/Iris**：stencil 与 shaderpack 的 framegraph 可能冲突；M6 再处理，不要在 M2 卡住。
-3. **跨维度**：客户端世界加载、chunk ticket、实体同步是独立大工程；不要和单维度渲染混在一起做。
-4. **许可证**：参考实现来自 Apache-2.0 仓库，但包含上游谱系；复用前按文件审计。
-5. **范围**：不要再把 portal 和物理/void level 绑在一起；否则每个系统都会互相拖累。
+1. **26.3 render-state extraction changes quickly**: target camera extraction is the biggest uncertainty; build a minimal usable version first, then add entities/BE/particles.
+2. **Sodium/Iris**: stencil and shaderpack framegraphs may conflict; handle in M6, do not get stuck in M2.
+3. **Cross-dimension**: client world loading, chunk tickets, and entity sync are an independently large project; do not mix them into single-dimension rendering.
+4. **License**: reference implementations come from Apache-2.0 repositories but contain upstream lineage; audit per file before reuse.
+5. **Scope**: do not bind portals to physics/void level again; otherwise every system will drag the others down.
 
 ---
 
-## 10. 最终判断标准
+## 10. Final Acceptance Criteria
 
-只有以下全部成立，才可以称为“复刻 SeamlessPortals”：
+Only when all of the following hold can it be called a "SeamlessPortals replica":
 
-- [ ] 玩家左右移动时，透过 portal 的视差每帧正确；
-- [ ] 相机穿门无跳变，不依赖黑屏；
-- [ ] 洞口是逐像素的，不是矩形贴图；
-- [ ] 目标端实体/方块实体/粒子/天空/雾正确；
-- [ ] 递归至少 2 层；
-- [ ] 同维度 + 跨维度 + 多人；
-- [ ] 移动传送门；
-- [ ] 性能与洞口像素相关，而不是重画整个世界；
-- [ ] 有游戏内自动测试和截图回归。
+- [ ] When the player moves left and right, the parallax through the portal is correct every frame;
+- [ ] The camera has no jump when crossing, without relying on a black screen;
+- [ ] The opening is per-pixel, not a rectangular texture;
+- [ ] Target-side entities/block entities/particles/sky/fog are correct;
+- [ ] At least 2 levels of recursion;
+- [ ] Same-dimension + cross-dimension + multiplayer;
+- [ ] Moving portals;
+- [ ] Performance scales with opening pixels, rather than redrawing the entire world;
+- [ ] There are in-game automated tests and screenshot regression.
 
-在此之前，现有 `08-portals/immersive-portal.md` 应标记为 **“离屏纹理原型，不是无缝实现”**，避免后续开发继续在错误方向上投入。
+Until then, the existing `08-portals/immersive-portal.md` should be marked as **"offscreen texture prototype, not a seamless implementation"**, to prevent subsequent development from continuing to invest in the wrong direction.

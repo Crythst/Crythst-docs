@@ -3,56 +3,56 @@ layout: home
 
 hero:
   name: Crythst
-  text: 物理结构库文档
-  tagline: 从导入 jar 到物理结构、世界逻辑、多人同步和沉浸式传送门。
+  text: Physics Structure Library
+  tagline: From importing the jar to physics structures, world logic, multiplayer sync and immersive portals.
   actions:
     - theme: brand
-      text: 从导入开始
+      text: Getting Started
       link: /00-import/01-importing-the-library
     - theme: alt
-      text: 架构说明
+      text: Architecture
       link: /09-advanced/architecture
 
 features:
   - icon: 📦
-    title: 导入与运行
-    details: 依赖、第一个刚体和体素结构、平台与原生库。
+    title: Import & Setup
+    details: Dependencies, your first rigid body and voxel structure, platforms and native libraries.
     link: /00-import/
   - icon: 🧱
-    title: 结构与渲染
-    details: 真实方块模型、section 批量渲染、方块实体与特殊物品模型。
+    title: Structures & Rendering
+    details: Real block models, batched section rendering, block entities and special item models.
     link: /02-structures/
   - icon: 🧪
-    title: 物理与世界逻辑
-    details: 地形碰撞、玩家 OBB、实体碰撞、void level、红石与寻路。
+    title: Physics & World Logic
+    details: Terrain collision, player OBB, entity collision, void-level ticking, redstone and pathfinding.
     link: /03-physics/
   - icon: 🌐
-    title: 多人同步与传送门
-    details: 结构/方块实体同步协议，以及同 FBO 的沉浸式传送门。
+    title: Multiplayer & Portals
+    details: Structure and block-entity sync, plus same-FBO immersive portal rendering.
     link: /06-multiplayer-data/
 ---
 
-## 推荐阅读顺序
+## Reading order
 
-| 顺序 | 章节 | 内容 |
+| # | Section | Contents |
 | --- | --- | --- |
-| 1 | [导入与运行](/00-import/) | 从依赖导入、第一个刚体/结构，到平台与原生库。 |
-| 2 | [基础](/01-basics/) | 方块质量、结构持久化和物理计时。 |
-| 3 | [结构](/02-structures/) | 真实方块渲染、批量渲染、结构方块实体。 |
-| 4 | [物理](/03-physics/) | 地形碰撞、浮力、玩家 OBB/重力、实体碰撞。 |
-| 5 | [世界逻辑](/04-world-logic/) | void level、边界桥、分裂、实体投影、寻路、爆炸。 |
-| 6 | [交互](/05-interaction/) | 瞄准、选择轮廓、玩家挖掘/放置/使用。 |
-| 7 | [多人同步与数据](/06-multiplayer-data/) | 结构同步、方块实体同步、schematic。 |
-| 8 | [渲染与纹理](/07-rendering-textures/) | 特殊方块/物品渲染、灰度图、运行时纹理。 |
-| 9 | [传送门](/08-portals/) | 沉浸式传送门与同 FBO 渲染路径。 |
-| 10 | [进阶与参考](/09-advanced/) | 架构、公开 API、API 配方、Create 兼容。 |
-| 11 | [许可证与审计](/10-license/) | Crythst 与 Sable / sable-port 的来源边界。 |
+| 1 | [Import & Setup](/00-import/) | Import the jar, create your first body/structure, platform notes. |
+| 2 | [Basics](/01-basics/) | Block mass, structure persistence and physics timing. |
+| 3 | [Structures](/02-structures/) | Real rendering, batched rendering, structure block entities. |
+| 4 | [Physics](/03-physics/) | Terrain, buoyancy, player OBB/gravity, entity collision. |
+| 5 | [World Logic](/04-world-logic/) | Void level, boundary logic, splitting, entity projection, pathfinding. |
+| 6 | [Interaction](/05-interaction/) | Targeting, outline, player mining/placing/using. |
+| 7 | [Multiplayer & Data](/06-multiplayer-data/) | Structure sync, block-entity sync, schematics. |
+| 8 | [Rendering & Textures](/07-rendering-textures/) | Special block/item rendering, grayscale, runtime textures. |
+| 9 | [Portals](/08-portals/) | Immersive portals and the same-FBO render path. |
+| 10 | [Advanced & Reference](/09-advanced/) | Architecture, public API, cookbook, Create compatibility. |
+| 11 | [License & Audit](/10-license/) | Crythst vs. Sable / sable-port source boundaries. |
 
-## 这套文档怎么读
+## How to read these docs
 
-- 第一次接触 Crythst：从 [从导入 Crythst 开始](/00-import/01-importing-the-library) 开始。
-- 想先看整体设计：读 [架构说明](/09-advanced/architecture)。
-- 需要完整签名和线程约束：查 [公开 API](/09-advanced/api)。
-- 想直接抄配方：看 [API 配方](/09-advanced/api-cookbook)。
+- New to Crythst: start with [Getting Started](/00-import/01-importing-the-library).
+- Want the big picture: read [Architecture](/09-advanced/architecture).
+- Need exact signatures and threading rules: see [Public API](/09-advanced/api).
+- Want copy-paste recipes: see [API Cookbook](/09-advanced/api-cookbook).
 
-> 代码和构建在 [Crythst-lib](https://github.com/Crythst/Crythst-lib)；本仓库只放文档和文档图片。
+> Code and builds live in [Crythst-lib](https://github.com/Crythst/Crythst-lib). This repository contains docs and images only.

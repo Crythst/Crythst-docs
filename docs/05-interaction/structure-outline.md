@@ -1,35 +1,64 @@
-# 结构方块轮廓
+# Structure block outline
 
-物理结构体素的准星轮廓由 Minecraft 自身的方块轮廓路径渲染。没有自定义白盒，也没有单独细分的线几何。
+The crosshair outline for a physics-structure voxel is rendered by Minecraft's
+own block-outline path. There is no custom white box and no separately
+tessellated line geometry.
 
-## 提取
+## Extraction
 
-`StructureSelectionOutline`（位于 `client/render/structure/selection/`）订阅 `LevelExtractionEvents.AFTER_BLOCK_OUTLINE_EXTRACTION`。
+`StructureSelectionOutline` (in
+`client/render/structure/selection/`) subscribes to
+`LevelExtractionEvents.AFTER_BLOCK_OUTLINE_EXTRACTION`.
 
-- 如果 `Minecraft.hitResult` 是 `StructureBlockHitResult`，它会根据该命中构建一个 `StructureOutlineTarget`（物理体 id、结构姿态、体素坐标、`blockScale`、方块状态、世界命中点）。
-- `StructureOutlineShape` 使用 `BlockState#getShape` 解析方块局部 `VoxelShape`。查询通过一个坐标是结构局部体素的小型只读 `BlockGetter` 进行，因此楼梯/台阶使用其状态属性，栅栏/墙则能看到结构自身的邻居。
-- 它发布一个 `BlockOutlineRenderState`，其形状就是该方块局部形状。原版渲染状态在 `StructureOutlineState` 中与目标配对（按身份匹配）。
+- If `Minecraft.hitResult` is a `StructureBlockHitResult`, it builds a
+  `StructureOutlineTarget` from the hit (body id, structure pose, voxel
+  coordinates, `blockScale`, block state, world hit point).
+- `StructureOutlineShape` resolves the block-local `VoxelShape` with
+  `BlockState#getShape`. Queries go through a small read-only `BlockGetter`
+  whose coordinates are structure-local voxels, so stairs/slabs use their state
+  properties and fences/walls see the structure's own neighbours.
+- It publishes a `BlockOutlineRenderState` whose shape is that block-local
+  shape. The vanilla render state is paired with the target in
+  `StructureOutlineState` (identity match).
 
-当命中结果是真实方块、实体或未命中时，处理器不做任何事，原版渲染不受影响。
+When the hit result is a real block, an entity or a miss, the handler does
+nothing and vanilla rendering is untouched.
 
-## 提交
+## Submission
 
-`StructureBlockOutlineMixin` 注入到 `LevelRenderer#submitBlockOutline` 的头部。如果当前 `BlockOutlineRenderState` 是为结构体素发布的那个，它会：
+`StructureBlockOutlineMixin` injects at the head of
+`LevelRenderer#submitBlockOutline`. If the current
+`BlockOutlineRenderState` is the one published for a structure voxel, it:
 
-1. 构建 `translate(voxelWorld - camera) * rotate(structureQuaternion) * scale(blockScale)`（`StructureOutlineTransform`），然后
-2. 通过 invoker 将未改变的方块局部形状提交给原版私有的 `submitHitOutline`。
+1. builds `translate(voxelWorld - camera) * rotate(structureQuaternion) *
+   scale(blockScale)` (`StructureOutlineTransform`), and
+2. submits the unchanged block-local shape through the invoker for vanilla's
+   private `submitHitOutline`.
 
-invoker（`LevelRendererOutlineInvoker`）保留原版渲染类型、轮廓颜色、`appropriateLineWidth`、半透明/地形后处理以及高对比度分支（`secondaryBlockOutline` + `linesDepthBias`）。注入随后取消默认的轴对齐提交。
+The invoker (`LevelRendererOutlineInvoker`) keeps the vanilla render types,
+outline colours, `appropriateLineWidth`, translucent/after-terrain handling and
+the high-contrast branch (`secondaryBlockOutline` + `linesDepthBias`). The
+injection then cancels the default axis-aligned submission.
 
-由于*姿态矩阵*应用于未改变的方块局部形状，任意结构旋转或 `blockScale` 都是精确的：线顶点会与渲染体素经历相同的旋转和缩放变换。只有线宽本身保持在屏幕空间，不随 `blockScale` 缩放，这与原版对缩放方块的行为一致。
+Because the *pose matrix* is applied to the unchanged block-local shape, an
+arbitrary structure rotation or `blockScale` is exact: line vertices are
+transformed by the same rotation and scale as the rendered voxel. Only the line
+width itself stays in screen space and does not scale with `blockScale`, which
+matches vanilla's behaviour for a scaled block.
 
-## 选择一致性
+## Selection agreement
 
-`StructureRaycaster` 以与 `StructureOutlineShape` 相同的结构局部查找语义，通过 `BlockState#getShape` 解析相同的方块局部形状，然后让射线与其盒体求交。因此 `StructureBlockHitResult` 携带的体素和世界命中是可见形状被命中的单元格，而不仅仅是 DDA 的第一个完整单元格。台阶、楼梯和栅栏无法通过其空半部分被选中，而根据命中点构建的轮廓目标正好指向该单元格。
+`StructureRaycaster` resolves the same block-local shape with
+`BlockState#getShape` through the same structure-local lookup semantics as
+`StructureOutlineShape`, then intersects the ray with its boxes. The voxel and
+world hit carried by `StructureBlockHitResult` are therefore the cell whose
+visible shape was hit, not merely the first full-cell DDA cell. Slabs, stairs
+and fences cannot be selected through their empty half, and the outline target
+built from the hit points at exactly that cell.
 
-## 选择层的契约
+## Contract for the selection layer
 
-`StructureOutlineTarget` 是轮廓唯一需要的东西：
+`StructureOutlineTarget` is the only thing the outline needs:
 
 ```java
 record StructureOutlineTarget(
@@ -41,13 +70,26 @@ record StructureOutlineTarget(
     Vector3d worldHit)
 ```
 
-当前适配器是 `StructureOutlineTarget.from(StructureBlockHitResult)`。如果选择命中类型改变，请添加一个具有相同字段的适配器；mixin 和姿态数学无需更改。
+The current adapter is `StructureOutlineTarget.from(StructureBlockHitResult)`.
+If the selection hit type changes, add an adapter with the same fields; the
+mixin and pose maths do not need to change.
 
-## 限制
+## Limitations
 
-- 轮廓是一个 `VoxelShape` 单元格。它与体素的状态形状匹配，但视觉模型与其轮廓形状不同的方块仍会显示轮廓形状，正如原版一样。
-- `CollisionContext` 是本地玩家的上下文，与原版一致。会查询实体世界位置的上下文相关形状在移动结构内部可能不准确。
-- 在准星比较中胜出的真实方块或实体会抑制结构轮廓；该决定在选择层中只做一次。
-- mixin 会为已发布的结构状态取消原版默认的 `LevelRenderer#submitBlockOutline` 调用，因为定向提交会替代它。真实方块轮廓仍通过原始方法运行。
-- 在多人游戏中，轮廓遵循用于选择的相同插值姿态。客户端缺少方块状态快照的结构会回退为完整立方体形状（`Shapes.block()`）；必须启用结构同步才能获得正确的状态形状和邻居。
-- 轮廓仅用于视觉。它不会将结构加入原版方块碰撞、寻路或方块放置检查。
+- The outline is one `VoxelShape` cell. It matches the voxel's state shape, but
+  blocks whose visual model differs from their outline shape still show the
+  outline shape, exactly as vanilla does.
+- `CollisionContext` is the local player's context, as in vanilla. A
+  context-sensitive shape that consults the entity's world position may be
+  approximate inside a moving structure.
+- A real block or entity that wins the crosshair comparison suppresses the
+  structure outline; that decision is made once in the selection layer.
+- The mixin cancels vanilla's default `LevelRenderer#submitBlockOutline` call
+  for the published structure state because the oriented submission replaces
+  it. Real-block outlines still run through the original method.
+- In multiplayer the outline follows the same interpolated pose used for
+  selection. A structure whose block-state snapshot is missing on the client
+  falls back to a full-cube shape (`Shapes.block()`); structure sync must be
+  active for the correct state shape and neighbours.
+- The outline is visual only. It does not add the structure to vanilla block
+  collision, pathfinding or block-placement checks.

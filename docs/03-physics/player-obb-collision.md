@@ -1,32 +1,48 @@
-# 非默认重力下的玩家 OBB 碰撞
+# Player OBB collision under non-default gravity
 
-## 概述
+## Overview
 
-原版 Minecraft 使用 **Y 轴向上的轴对齐包围盒（AABB）** 解析玩家移动。Crythst 的玩家重力功能允许重力指向任意方向，但 Minecraft 的移动扫掠仍按 Y 轴向上的 AABB 进行预测。这会导致侧向或倒置的玩家陷入地板并穿墙，即使重力正在正确拉动他们。
+Vanilla Minecraft resolves player movement with a **Y-up axis-aligned bounding
+box (AABB)**. Crythst's player-gravity feature lets gravity point in an
+arbitrary direction, but Minecraft's movement sweep still predicts a Y-up AABB.
+This makes a sideways or upside-down player sink into floors and clip through
+walls even though gravity is pulling them correctly.
 
-玩家 OBB 碰撞处理流程是一种**移动后校正**：
+The player OBB collision pass is a **post-move correction**:
 
-1. 原版 `Player` / `LivingEntity` 移动先运行，使用原版 AABB。
-2. 在每个玩家 tick 结束时，`PlayerObbCollision` 构建一个有向盒（OBB），其局部 `+Y` 跟随玩家的重力向上方向。
-3. 它查找与附近地形方块和 Crythst 物理结构的最浅穿透。
-4. 它沿最小平移向量（MTV）将玩家移出，然后移除仍然指向表面的那部分速度。
-5. 在服务器上，校正后的位置通过 `ServerPlayer.connection.teleport` 发送。
+1. Vanilla `Player` / `LivingEntity` movement runs first, using the vanilla
+   AABB.
+2. At the end of each player tick, `PlayerObbCollision` builds an oriented box
+   (OBB) whose local `+Y` follows the player's gravity up direction.
+3. It finds the shallowest penetration against nearby terrain blocks and
+   Crythst physics structures.
+4. It moves the player out along the minimum translation vector (MTV), then
+   removes the part of the velocity that still points into the surface.
+5. On the server, the corrected position is sent with
+   `ServerPlayer.connection.teleport`.
 
-在默认重力下（`PlayerGravity` 不返回任何内容，或世界重力恰好为 `(0,-1,0)`），整个处理流程会被跳过，因此原版行为保持不变。
+With default gravity (`PlayerGravity` returns nothing, or a world gravity of
+exactly `(0,-1,0)`) the entire pass is skipped, so vanilla behaviour is
+unchanged.
 
-该处理流程**不是**通用实体/结构碰撞路径。普通实体（包括默认重力下的玩家）通过 `EntityStructureCollision` 在原版 `Entity.move` 内与结构碰撞（参见 [entity-physics-collision.md](entity-physics-collision.md)）。`PlayerObbCollision` 只补充原版 Y 轴向上移动在非默认重力下无法表达的倾斜盒校正。
+This pass is **not** the general entity/structure collision path. Ordinary
+entities, including players under default gravity, collide with structures
+inside vanilla `Entity.move` through `EntityStructureCollision` (see
+[entity-physics-collision.md](entity-physics-collision.md)). `PlayerObbCollision`
+only adds the tilted-box correction that vanilla's Y-up movement cannot express
+when gravity is non-default.
 
-## 文件
+## Files
 
-| 文件 | 用途 |
+| File | Purpose |
 | --- | --- |
-| `integration/minecraft/player/PlayerObb.java` | 构建玩家 OBB 并计算 SAT 最小平移向量。 |
-| `integration/minecraft/player/PlayerObbCollision.java` | tick 协调器：地形 + 结构查询、校正、速度清理、服务器传送。 |
-| `mixin/player/ServerPlayerObbMixin.java` | 在 `ServerPlayer.tick` 尾部运行该处理流程（通用 mixin，因此也会在集成服务器中运行）。 |
-| `mixin/player/LocalPlayerObbMixin.java` | 在 `LocalPlayer.tick` 尾部运行该处理流程，用于客户端预测。 |
-| `resources/crythst-player.mixins.json` | 两个玩家 mixin 的 mixin 配置。 |
+| `integration/minecraft/player/PlayerObb.java` | Builds the player OBB and computes SAT minimum translation vectors. |
+| `integration/minecraft/player/PlayerObbCollision.java` | Tick coordinator: terrain + structure queries, correction, velocity cleanup, server teleport. |
+| `mixin/player/ServerPlayerObbMixin.java` | Runs the pass at the tail of `ServerPlayer.tick` (common mixin, so it also runs in integrated servers). |
+| `mixin/player/LocalPlayerObbMixin.java` | Runs the pass at the tail of `LocalPlayer.tick` for client-side prediction. |
+| `resources/crythst-player.mixins.json` | Mixin configuration for the two player mixins. |
 
-`fabric.mod.json` 必须注册新配置（该文件归其他改动所有）：
+`fabric.mod.json` must register the new config (this file is owned elsewhere):
 
 ```json
 "mixins": [
@@ -35,11 +51,14 @@
 ]
 ```
 
-## 几何
+## Geometry
 
-### OBB 构建
+### OBB construction
 
-Minecraft 的实体位置是重力参考系的**足部锚点**：身体从 `position` 沿重力向上方向延伸。对于玩家重力向上方向 `u`（单位向量，与 `PlayerGravity.direction(player)` 相反），OBB 为：
+Minecraft's entity position is the **feet anchor** of the gravity frame: the
+body extends from `position` along the gravity up direction. For player gravity
+up direction `u` (unit vector, opposite to `PlayerGravity.direction(player)`),
+the OBB is:
 
 ```text
 half extents: (bbWidth / 2, bbHeight / 2, bbWidth / 2)
@@ -48,19 +67,22 @@ feet:         centre - u * (bbHeight / 2) == position
 rotation:     shortest quaternion mapping local +Y to u
 ```
 
-渲染角色模型和单一视点位置 `position + Q * (0, eyeHeight, 0)` 使用相同的足部锚点，因此当 `u` 变化时，三者会保持在一起。
+The same feet anchor is used by the rendered avatar and by the one eye position
+`position + Q * (0, eyeHeight, 0)`, so all three stay together when `u` changes.
 
-由于玩家宽度同时应用于局部 X 和 Z，旋转中的任意滚转分量不会影响碰撞形状。
+Because player width is applied on both local X and Z, the arbitrary roll
+component of the rotation does not affect the collision shape.
 
-### SAT 与最小平移向量
+### SAT and the minimum translation vector
 
-`PlayerObb.penetration(boxA, boxB)` 运行标准的 15 轴分离轴测试：
+`PlayerObb.penetration(boxA, boxB)` runs the standard 15-axis separating-axis
+test:
 
-- `boxA` 的 3 条面轴，
-- `boxB` 的 3 条面轴，
-- 9 条边-边轴（`axisA × axisB`），跳过退化叉积。
+- 3 face axes of `boxA`,
+- 3 face axes of `boxB`,
+- 9 edge-edge axes (`axisA × axisB`), skipping degenerate crosses.
 
-对于每条单位长度轴 `n`，令 `d = centerA - centerB`：
+For each unit-length axis `n`, with `d = centerA - centerB`:
 
 ```text
 radiusA = Σ |n · axisA[i]| * halfExtentsA[i]
@@ -68,21 +90,35 @@ radiusB = Σ |n · axisB[j]| * halfExtentsB[j]
 overlap = radiusA + radiusB - |d · n|
 ```
 
-如果任一 `overlap <= 0`，则两盒分离，没有推出量。否则，重叠最小的轴就是 MTV 轴，推出量为：
+If any `overlap <= 0`, the boxes are separated and there is no push. Otherwise
+the axis with the smallest overlap is the MTV axis, and the push is:
 
 ```text
 push = sign(d · n) * (minOverlap + ε) * n
 ```
 
-符号从障碍物指向玩家，因此加上 `push` 会将玩家移出。地形方块形状和结构体素盒都会被转换为 `OrientedBox` 实例；AABB 情况就是单位旋转的 OBB。这与 `io.mikaple.crythst.math.OrientedBox.intersects` 已使用的 SAT 公式相同，只是扩展了最小穿透深度。
+The sign points from the obstacle toward the player, so adding `push` moves the
+player out. Terrain block shapes and structure voxel boxes are both converted
+to `OrientedBox` instances; the AABB case is simply an identity-rotation OBB.
+This is the same SAT formulation already used by
+`io.mikaple.crythst.math.OrientedBox.intersects`, extended with the minimum
+penetration depth.
 
-### 地形采样
+### Terrain sampling
 
-玩家 OBB 会被转换为世界 AABB，扩展 0.25 个方块，并传给 `Level.getBlockCollisions(player, query)`。每个返回的 `VoxelShape` 都会用 `toAabbs()` 拆分；每个得到的世界空间 AABB 都会与玩家 OBB 进行测试。这复用了原版的已加载区块、世界边界和碰撞上下文处理，而不是手工编写方块遍历。
+The player OBB is converted to a world AABB, expanded by 0.25 blocks, and passed
+to `Level.getBlockCollisions(player, query)`. Every returned `VoxelShape` is
+split with `toAabbs()`; each resulting world-space AABB is tested against the
+player OBB. This reuses vanilla's loaded-chunk, world-border and
+collision-context handling instead of hand-rolling block iteration.
 
-### 物理结构
+### Physics structures
 
-在服务器上，`MinecraftPhysics.getIfPresent(serverLevel)` 提供该维度的 `PhysicsStructure` 列表。当结构的物理体 AABB 不与玩家扩展后的 AABB 相交时，会在宽相阶段被剔除。否则，`structure.collider().boxes()` 中的每个合并 `VoxelBox` 都会由 `structure.pose()` 变换：
+On the server, `MinecraftPhysics.getIfPresent(serverLevel)` supplies the
+level's `PhysicsStructure` list. A structure is broad-phase rejected when its
+body AABB does not intersect the player's expanded AABB. Otherwise every merged
+`VoxelBox` from `structure.collider().boxes()` is transformed by
+`structure.pose()`:
 
 ```text
 localCentre = voxelCentre * blockScale
@@ -91,15 +127,25 @@ halfExtents = (voxelSize * blockScale) / 2
 rotation    = pose.rotation()
 ```
 
-体素中心是**未偏移**的，与渲染约定及主 `Entity.move` 碰撞路径一致。`structure.pose()` 已经是结构原点姿态；再次减去质心会使每个盒偏移 `-R*COM`。
+The voxel centres are **unshifted**, matching the render convention and the
+main `Entity.move` collision path. `structure.pose()` is already the
+structure-origin pose; subtracting the centre of mass again would shift every
+box by `-R*COM`.
 
-随后玩家 OBB 会与每个有向体素盒进行测试。结构盒是物理碰撞体盒，而不是单个方块状态，因此合并盒会被视为一个实心矩形障碍物。
+The player OBB is then tested against each oriented voxel box. The structure
+boxes are physics-collider boxes, not individual block states, so a merged box
+is treated as one solid rectangular obstacle.
 
-## 扫掠接触
+## Swept contact
 
-移动后校正只能看到 tick 结束时的姿态。当一个旋转后的物理体在一个 tick 内完全越过薄障碍物时——例如穿过一格厚地板的 5 方块坠落，或高速冲过墙壁——旧盒和新盒都是自由的，没有任何东西报告穿透。
+A post-move correction can only see the pose the tick ended on. When a rotated
+body clears a thin obstacle completely inside one tick — a 5-block fall through
+a one-block floor, or a high-speed dash past a wall — both the old and the new
+box are free and nothing reports a penetration.
 
-`PlayerObbSweep` 补上了这个漏洞。在校正循环运行之前，如果当前盒已经无碰撞，则 tick 内的运动 `oldPosition -> position` 会与扫掠体积附近的地形盒进行扫掠：
+`PlayerObbSweep` closes that hole. Before the correction loop runs, when the
+current box is already clear, the tick's motion `oldPosition -> position` is
+swept against the terrain boxes near the swept volume:
 
 ```text
 for every face normal of the Minkowski sum (3 + 3 + 9 axes):
@@ -112,13 +158,21 @@ contact time = max(entry)        # every axis must overlap at once
 contact normal = the axis that produced that max, oriented out of the obstacle
 ```
 
-足部锚点会被钳制到 `oldPosition + motion * time + SKIN * normal`，因此身体会在距表面一个 skin 厚度处停下，接触法线会加入速度投影，使向内速度不会累积。起始盒已经重叠的障碍物会被跳过——那属于上面的恢复情况，在此处解析会每个 tick 把玩家向后拖。
+The feet anchor is clamped to `oldPosition + motion * time + SKIN * normal`, so
+the body stops one skin off the surface, and the contact normal joins the
+velocity projection so inward speed does not accumulate. Obstacles the start box
+already overlaps are skipped — that is the recovery case above, and resolving it
+here would drag the player backwards every tick.
 
-测试套件覆盖了直接情况：快速水平跑向墙壁、穿过一格厚地板的高速坠落、旋转重力下的墙壁、远离障碍物的运动、自由移动、已经重叠的障碍物（留给校正循环处理）以及两个障碍物中较近的一个（`PlayerObbSweepTest`）。
+The test suite covers the direct cases: a fast horizontal run into a wall, a
+tunnelling fall through a one-block floor, a rotated-gravity wall, motion away
+from an obstacle, a free move, an already-overlapping obstacle (left to the
+correction loop) and the nearest of two obstacles
+(`PlayerObbSweepTest`).
 
-## 校正循环
+## Correction loop
 
-`PlayerObbCollision.tick` 每个玩家 tick 最多运行三次迭代：
+`PlayerObbCollision.tick` runs at most three iterations per player tick:
 
 ```text
 push = shallowest penetration among all terrain and structure boxes
@@ -127,9 +181,11 @@ delta is capped at 1.5 blocks per iteration
 player.setPos(player.position + delta)
 ```
 
-三次迭代用于处理解析一个接触后又暴露另一个接触的拐角（地板 + 墙壁、两个结构盒等）。短于 `1e-4` 方块的推出会被忽略，以防止抖动。
+Three iterations handle corners where resolving one contact exposes another
+(floor + wall, two structure boxes, and so on). Pushes shorter than `1e-4`
+blocks are ignored to prevent jitter.
 
-循环结束后，指向表面的速度分量会被移除：
+After the loop the velocity component pointing into the surface is removed:
 
 ```text
 outward = normalize(totalCorrection)
@@ -137,17 +193,22 @@ intoSurface = deltaMovement · outward
 if intoSurface < 0: deltaMovement -= outward * intoSurface
 ```
 
-这不会取消切向运动；它只是防止在移动后校正将玩家保持在表面上时向内速度持续累积。
+This does not cancel tangential motion; it only stops inward velocity from
+accumulating while the post-move correction holds the player on the surface.
 
-### 服务器/客户端行为
+### Server/client behaviour
 
-- **客户端（`LocalPlayer`）**：相同的地形校正在客户端 tick 之后本地运行，提供即时的本地预测。
-- **服务器（`ServerPlayer`）**：会检查地形和 Crythst 结构。如果进行了校正，权威位置会通过 `connection.teleport(x, y, z, yaw, pitch)` 发送给客户端。
-- **集成服务器**：`ServerPlayerObbMixin` 位于通用 mixin 列表中，因此它既会在专用服务器上运行，也会在集成服务器内部运行。
+- **Client (`LocalPlayer`)**: the same terrain correction runs locally after
+  the client tick, providing immediate local prediction.
+- **Server (`ServerPlayer`)**: terrain and Crythst structures are checked. If a
+  correction was made, the authoritative position is sent to the client with
+  `connection.teleport(x, y, z, yaw, pitch)`.
+- **Integrated server**: `ServerPlayerObbMixin` is in the common mixin list, so
+  it runs inside the integrated server as well as on a dedicated server.
 
-## 配置
+## Configuration
 
-来自 `CrythstConfig`：
+From `CrythstConfig`:
 
 ```json
 {
@@ -156,32 +217,66 @@ if intoSurface < 0: deltaMovement -= outward * intoSurface
 }
 ```
 
-- `playerObbCollision` 禁用整个处理流程。
-- `playerObbCollisionStrength` 是每次迭代应用的 MTV 比例。`1.0` 会在一次迭代中直接弹出；较低的值看起来更柔和，但会在数个 tick 内恢复。
-- 全局 `enabled` 开关也会禁用该处理流程。
+- `playerObbCollision` disables the entire pass.
+- `playerObbCollisionStrength` is the fraction of the MTV applied per
+  iteration. `1.0` snaps out in one iteration; lower values look softer but
+  recover over several ticks.
+- The global `enabled` switch also disables the pass.
 
-## 限制
+## Limitations
 
-这是有意为之的务实首版，而不是原版移动的替代品：
+This is intentionally a pragmatic first version, not a replacement for
+vanilla movement:
 
-1. **原版移动仍按 AABB 预测。** 玩家的 `getBoundingBox()` 和 `Entity.move` 仍为 Y 轴向上。倾斜 OBB 接触只会在原版移动已经发生之后被校正。
-2. **移动后校正可能看起来像下陷或弹出。** 快速移动的玩家可能在一个 tick 内深度穿透，然后才运行校正；每次迭代 1.5 方块的上限也意味着极端穿透需要数个 tick 才能解析。本会在一个 tick 内*穿过*障碍物的运动会被 `PlayerObbSweep` 在第一次接触处截断，但该钳制是停止而非滑动：沿接触平面没有上台阶或斜坡跟随。
-3. **服务器校正可能产生橡皮筋。** 服务器会将客户端传送到校正后的位置。本地预测不同（尤其是在结构周围，该特定处理流程仅在服务器查询结构）的客户端可能会被拉回。
-4. **结构使用合并碰撞体盒。** 结构内的台阶、楼梯、栅栏及其他非完整方块由 `VoxelColliderBuilder` 生成的合并体素盒近似；不会逐方块重新读取。
-5. **该处理流程仅在服务器查询结构。** `PlayerObbCollision` 没有自己的客户端结构数据源，因此其客户端预测只覆盖地形。单独的 `Entity.move` 碰撞路径*确实*会在客户端针对本地或网络快照运行；此限制仅适用于非默认重力的 OBB 移动后校正。
-6. **速度处理是投影，而不是完整的接触求解器。** 只移除向内分量；没有摩擦、恢复系数或沿倾斜表面的角色控制器步进。
-7. **没有实体、流体或世界边界的 OBB 测试。** 地形使用 `getBlockCollisions`，其中包含方块/边界碰撞；普通实体/玩家结构碰撞由 `Entity.move` 内的 `EntityStructureCollision` 处理，而不是此处理流程。
-8. **乘客、旁观者、睡觉和死亡玩家会被跳过。** 他们的原版处理保持不变。
+1. **Vanilla movement still predicts an AABB.** The player's `getBoundingBox()`
+   and `Entity.move` remain Y-up. Tilted OBB contacts are only corrected after
+   the vanilla move has already happened.
+2. **Post-move correction can look like sinking or popping.** A fast-moving
+   player can penetrate deeply during one tick before the correction runs; the
+   1.5-block per-iteration cap also means extreme penetrations take several
+   ticks to resolve. A motion that would pass *through* an obstacle in one tick
+   is cut at the first contact by `PlayerObbSweep`, but that clamp is a stop, not
+   a slide: there is no step-up or slope following along the contact plane.
+3. **Server correction may rubber-band.** The server teleports the client to the
+   corrected position. A client whose local prediction differs (especially
+   around structures, which this particular pass only queries on the server)
+   can snap back.
+4. **Structures use merged collider boxes.** Slabs, stairs, fences and other
+   non-full blocks inside a structure are approximated by the merged voxel
+   boxes produced by `VoxelColliderBuilder`; they are not re-read per block.
+5. **This pass only queries structures on the server.** `PlayerObbCollision`
+   has no client structure source of its own, so its client-side prediction
+   covers terrain only. The separate `Entity.move` collision path *does* run on
+   the client against local or network snapshots; this limitation applies only
+   to the non-default-gravity OBB post-correction.
+6. **Velocity handling is a projection, not a full contact solver.** Only the
+   inward component is removed; there is no friction, restitution or
+   character-controller stepping along the tilted surface.
+7. **No entity, fluid or world-border OBB tests.** Terrain uses
+   `getBlockCollisions`, which includes block/border collisions; ordinary
+   entity/player structure collision is handled by `EntityStructureCollision`
+   inside `Entity.move`, not by this pass.
+8. **Passengers, spectators, sleeping and dead players are skipped.** Their
+   vanilla handling is left untouched.
 
-## 实现真正 OBB 移动求解器的后续步骤
+## Next steps for a true OBB movement solver
 
-1. 用 OBB 扫掠移动例程替换移动后处理流程：
-   - 在玩家的重力参考系中确定期望移动向量的方向，
-   - 使用保守推进或二分搜索撞击时间，让 OBB 与方块 AABB 和结构 OBB 进行扫掠，
-   - 沿接触平面滑动，而不是仅在事后推出。
-   `PlayerObbSweep` 现在已完成其中的地形部分（在 15 条 Minkowski 轴上进行扫掠 SAT）；剩余工作是将它扩展到结构 OBB，并把停止转换为滑动。
-2. 添加合适的角色控制器步骤：沿 `-up` 的地面检测、上台阶高度、斜坡限制，以及包含摩擦的速度投影。
-3. 为该 OBB 处理流程提供与 `EntityStructureCollision` 已使用的相同客户端结构数据源（`ClientPhysicsView` / `ClientStructureCache`），以便倾斜重力下的结构接触也能在本地预测。
-4. 用小型校正协议（服务器校正增量 + 客户端重放）替换 `connection.teleport` 校正，以避免橡皮筋。
-5. 一旦实体碰撞工作流暴露其 OBB 数据，将该处理流程扩展到实体碰撞和流体体积。
-6. 使用纯数学辅助类为 SAT 边界情况（包含、面接触、边-边接触、反平行重力）添加单元测试。
+1. Replace the post-move pass with an OBB swept-move routine:
+   - orient the desired movement vector in the player's gravity frame,
+   - sweep the OBB against block AABBs and structure OBBs with a conservative
+     advancement or binary-search time of impact,
+   - slide along the contact plane instead of only pushing out afterwards.
+   `PlayerObbSweep` now does the terrain half of this (swept SAT over the 15
+   Minkowski axes); extending it to structure OBBs and turning the stop into a
+   slide is what remains.
+2. Add a proper character controller step: ground detection along `-up`,
+   step-up height, slope limit, and velocity projection including friction.
+3. Give this OBB pass the same client structure source already used by
+   `EntityStructureCollision` (`ClientPhysicsView` / `ClientStructureCache`) so
+   tilted-gravity structure contacts can be predicted locally too.
+4. Replace `connection.teleport` corrections with a small reconciliation
+   protocol (server correction delta + client replay) to avoid rubber-banding.
+5. Extend the pass to entity collisions and fluid volumes once the entity
+   collision workstream exposes its OBB data.
+6. Add unit tests for SAT edge cases (containment, face contact, edge-edge
+   contact, anti-parallel gravity) using the pure-math helpers.

@@ -1,14 +1,14 @@
-# Crythst 架构说明
+# Crythst Architecture
 
-本文描述 Crythst 的分层、线程模型、步进时钟、原点重定位、质量/惯性计算、体素合并、OBB 相交、任意重力、结构生命周期和调试渲染路径。
+This document describes Crythst's layering, threading model, stepping clock, origin rebasing, mass/inertia computation, voxel merging, OBB intersection, arbitrary gravity, structure lifecycle, and debug rendering paths.
 
-目标读者是准备在 Crythst 之上实现玩法、渲染或网络同步的模组开发者。
+The intended audience is mod developers preparing to implement gameplay, rendering, or network synchronization on top of Crythst.
 
 ---
 
-## 1. 总体分层
+## 1. Overall layering
 
-Crythst 刻意保持“核心物理 API”与“Minecraft/Fabric 集成”分离。核心物理层只依赖 JOML 和 libbulletjme；Minecraft 类只出现在 `integration.minecraft` 与 `integration.fabric` 中。
+Crythst deliberately keeps the "core physics API" separate from the "Minecraft/Fabric integration". The core physics layer depends only on JOML and libbulletjme; Minecraft classes appear only in `integration.minecraft` and `integration.fabric`.
 
 ```
 io.mikaple.crythst.math / util
@@ -34,41 +34,41 @@ io.mikaple.crythst.integration.minecraft（每维度 LevelPhysics）
 io.mikaple.crythst.integration.fabric（服务端入口、命令、客户端渲染/调试/交互）
 ```
 
-### 包依赖方向
+### Package dependency direction
 
-| 包 | 依赖 | 说明 |
+| Package | Depends on | Notes |
 | --- | --- | --- |
-| `util` | 无 | `Validate`、`StepProfiler` |
-| `math` | JOML | `Transform3d`、`Aabb`、`OrientedBox`、`InterpolatedPose`、`CrythstMath` |
-| `physics`（根） | `math`、`util` | `PhysicsEngine`、`PhysicsException` |
-| `physics.world` | `physics` 根、`body`、`query`、`constraint` | 世界接口与设置 |
-| `physics.shape` | `math`、`util` | 后端无关的碰撞形状 |
-| `physics.voxel` | `math`、`material`、`shape` | 体素网格、贪心合并、质量/惯性 |
-| `physics.structure` | `physics.world`、`physics.voxel`、`math` | `PhysicsStructure` 生命周期与渲染姿态 |
-| `physics.constraint` | `body`、`math` | 约束定义与句柄接口 |
-| `physics.character` | `math` | 角色控制器接口与定义 |
-| `physics.query` | `body`、`shape`、`math` | 射线、扫掠、过滤器 |
-| `physics.debug` | `math`、`body`、`world` | 不可变调试快照 |
-| `physics.bullet` | `physics` 核心、libbulletjme、`Crythst` 日志 | Bullet 后端实现 |
-| `api` | `physics`、`physics.bullet` | 进程级 `PhysicsEngine` 单例 |
-| `config` | Gson、`Crythst` 日志 | `config/crythst.json` |
-| `integration.minecraft` | `api`、`config`、`physics`、Minecraft 服务端类 | 每维度物理世界、方块映射 |
-| `integration.fabric` | Fabric API、`integration.minecraft`、命令 API | 主入口、命令、客户端调试 |
+| `util` | none | `Validate`, `StepProfiler` |
+| `math` | JOML | `Transform3d`, `Aabb`, `OrientedBox`, `InterpolatedPose`, `CrythstMath` |
+| `physics` (root) | `math`, `util` | `PhysicsEngine`, `PhysicsException` |
+| `physics.world` | `physics` root, `body`, `query`, `constraint` | World interfaces and settings |
+| `physics.shape` | `math`, `util` | Backend-agnostic collision shapes |
+| `physics.voxel` | `math`, `material`, `shape` | Voxel grid, greedy merging, mass/inertia |
+| `physics.structure` | `physics.world`, `physics.voxel`, `math` | `PhysicsStructure` lifecycle and render pose |
+| `physics.constraint` | `body`, `math` | Constraint definitions and handle interfaces |
+| `physics.character` | `math` | Character controller interfaces and definitions |
+| `physics.query` | `body`, `shape`, `math` | Rays, sweeps, filters |
+| `physics.debug` | `math`, `body`, `world` | Immutable debug snapshots |
+| `physics.bullet` | `physics` core, libbulletjme, `Crythst` logging | Bullet backend implementation |
+| `api` | `physics`, `physics.bullet` | Process-level `PhysicsEngine` singleton |
+| `config` | Gson, `Crythst` logging | `config/crythst.json` |
+| `integration.minecraft` | `api`, `config`, `physics`, Minecraft server classes | Per-dimension physics world, block mapping |
+| `integration.fabric` | Fabric API, `integration.minecraft`, command API | Main entry point, commands, client debugging |
 
-**关键约束：**
+**Key constraints:**
 
-- 核心物理接口（`PhysicsWorld`、`BodyHandle`、`PhysicsShape` 等）不出现任何 Minecraft 类型；
-- 只有 `physics.bullet` 直接接触 `com.jme3.bullet.*`；
-- 只有 `integration.minecraft` / `integration.fabric` 直接接触 `net.minecraft.*` 和 Fabric API；
-- 功能模组应依赖公共 API（`CrythstApi`、`physics.*`），而不是直接依赖 `BulletPhysicsWorld` 等实现类。
+- Core physics interfaces (`PhysicsWorld`, `BodyHandle`, `PhysicsShape`, etc.) contain no Minecraft types;
+- Only `physics.bullet` directly touches `com.jme3.bullet.*`;
+- Only `integration.minecraft` / `integration.fabric` directly touch `net.minecraft.*` and the Fabric API;
+- Feature mods should depend on the public API (`CrythstApi`, `physics.*`), not implementation classes such as `BulletPhysicsWorld`.
 
 ---
 
-## 2. 线程模型
+## 2. Threading model
 
-### 2.1 服务端线程拥有 Bullet
+### 2.1 The server thread owns Bullet
 
-`PhysicsWorld` 的 Javadoc 明确说明：实现不是线程安全的，所有方法必须从同一个线程调用。实际运行时就是 **Minecraft 服务端线程**。
+The `PhysicsWorld` Javadoc explicitly states that implementations are not thread-safe and all methods must be called from the same thread. In practice, that thread is the **Minecraft server thread**.
 
 ```
 ServerTickEvents.END_SERVER_TICK
@@ -86,28 +86,28 @@ LevelPhysics.tick()
 BulletPhysicsWorld.step(...) / Bullet 原生空间
 ```
 
-因此以下操作都只能在服务端线程执行：
+Therefore, the following operations can only be performed on the server thread:
 
-- `PhysicsWorld#createBody`、`removeBody`、`step`、`advance`、`setGravity`、`rebaseOrigin`；
-- `BodyHandle` 上的任何 setter、力/冲量、`teleport`；
-- `PhysicsStructure` 的创建、`reindex`、`setPose`、`close`；
-- 约束和角色控制器的创建/修改；
-- `ContactListener` / `StepListener` 回调内部（它们本来就在物理线程被调用）。
+- `PhysicsWorld#createBody`, `removeBody`, `step`, `advance`, `setGravity`, `rebaseOrigin`;
+- Any setter on `BodyHandle`, forces/impulses, `teleport`;
+- Creation, `reindex`, `setPose`, and `close` of `PhysicsStructure`;
+- Creating/modifying constraints and character controllers;
+- Inside `ContactListener` / `StepListener` callbacks (they are already invoked on the physics thread).
 
-### 2.2 客户端只读不可变/volatile 快照
+### 2.2 The client only reads immutable/volatile snapshots
 
-客户端渲染线程 **绝不** 直接调用 Bullet 或修改 `PhysicsWorld`。它读取的是服务端线程提前发布的快照：
+The client render thread **never** calls Bullet directly or modifies `PhysicsWorld`. It reads snapshots published in advance by the server thread:
 
-| 数据 | 发布方式 | 读取方 |
+| Data | Publication method | Reader |
 | --- | --- | --- |
-| 结构姿态 | `PoseTimeline` 内部的 volatile `State(previous, current, timestamps)`；旧 `InterpolatedPose` 保留用于兼容/诊断 | `PhysicsStructure#interpolatedPoseAt` / `renderStateAt` |
-| 结构列表 | `LevelPhysics#renderStructures()` 返回 `volatile List<PhysicsStructure>` | `ClientPhysicsView` |
-| 结构碰撞数据 | `VoxelColliderData` 不可变对象，字段 `volatile` 替换 | `StructureRenderState#collider()` |
-| 调试快照 | `LevelPhysics#renderDebugSnapshot()` 的 `volatile` 字段 | `ClientPhysicsView#debug()` |
-| 调试接触点 | `PhysicsDebugSnapshot#contacts()` 中的不可变 `ContactEvent` 列表；只有显式开启 `setDebugContactCapture(true)` 才填充 | `PhysicsGizmoRenderer#emitContacts` |
-| 刚体快照 | `BodySnapshot` 不可变 record | 命令、调试、网络层 |
+| Structure pose | Volatile `State(previous, current, timestamps)` inside `PoseTimeline`; the old `InterpolatedPose` is retained for compatibility/diagnostics | `PhysicsStructure#interpolatedPoseAt` / `renderStateAt` |
+| Structure list | `LevelPhysics#renderStructures()` returns a `volatile List<PhysicsStructure>` | `ClientPhysicsView` |
+| Structure collision data | `VoxelColliderData` immutable object, replaced through a `volatile` field | `StructureRenderState#collider()` |
+| Debug snapshot | `volatile` fields of `LevelPhysics#renderDebugSnapshot()` | `ClientPhysicsView#debug()` |
+| Debug contact points | Immutable `ContactEvent` list in `PhysicsDebugSnapshot#contacts()`; only populated when `setDebugContactCapture(true)` is explicitly enabled | `PhysicsGizmoRenderer#emitContacts` |
+| Rigid body snapshots | `BodySnapshot` immutable record | Commands, debugging, network layer |
 
-`PoseTimeline` 用一条 volatile 引用交换整个不可变 `State` record，避免“读到一半”的撕裂问题：
+`PoseTimeline` swaps the entire immutable `State` record through a single volatile reference, avoiding torn "half-read" issues:
 
 ```java
 private record State(Transform3d previous, Transform3d current,
@@ -115,21 +115,21 @@ private record State(Transform3d previous, Transform3d current,
 private volatile State state = EMPTY;
 ```
 
-服务端每个 tick 调用一次 `syncRenderPose()`，把同一姿态连同 `System.nanoTime()` 推入时间线。渲染线程用 `sample(nowNanos)` 在 `now - 一个平滑后的发布间隔` 处采样，只做位置 `lerp` 和旋转 `slerp`，不预测未来。多人结构把收到姿态的时间写入同一个 `PoseTimeline`，因此本地和网络结构共用同一套采样规则。
+The server calls `syncRenderPose()` once per tick, pushing the same pose together with `System.nanoTime()` into the timeline. The render thread uses `sample(nowNanos)` to sample at `now - a smoothed publish interval`, performing only position `lerp` and rotation `slerp`, without predicting the future. Multiplayer structures write the time they received a pose into the same `PoseTimeline`, so local and networked structures share the same sampling rules.
 
-### 2.3 回调线程
+### 2.3 Callback threads
 
-- `ContactListener#onContact`、`StepListener#beforeStep/afterStep` 在物理步进线程（服务端线程）执行；
-- 不要在回调里做长时间阻塞操作，也不要把 `BodyHandle` 暴露给渲染线程；
-- 如果回调里修改刚体，注意它处于同一次 `step` 的调用栈中，行为与 Bullet 的 manifold 处理顺序相关。
+- `ContactListener#onContact` and `StepListener#beforeStep/afterStep` execute on the physics stepping thread (the server thread);
+- Do not perform long blocking operations inside callbacks, and do not expose `BodyHandle` to the render thread;
+- If you modify rigid bodies inside a callback, note that it is within the call stack of the same `step`, and the behavior depends on Bullet's manifold processing order.
 
 ---
 
-## 3. 固定步长时钟
+## 3. Fixed-step clock
 
 ### 3.1 `FixedStepClock`
 
-`io.mikaple.crythst.physics.tick.FixedStepClock` 把可变帧时间转换为固定数量的物理步：
+`io.mikaple.crythst.physics.tick.FixedStepClock` converts variable frame time into a fixed number of physics steps:
 
 ```java
 accumulator += realSeconds;
@@ -137,28 +137,28 @@ steps = min((int) floor(accumulator / fixedTimeStep + 1e-9), maxSubSteps);
 accumulator -= steps * fixedTimeStep;
 ```
 
-特点：
+Characteristics:
 
-- `maxSubSteps` 防止“死亡螺旋”：一帧掉到很慢时不会无限补步；
-- 超出 `maxSubSteps` 的时间被丢弃；
-- `1e-9` 的步数容差避免 `0.3 / 0.1 = 2.9999999999999996` 这类浮点边界少跑一步（表现为 2/4 步交替抖动）；
-- `alpha() = accumulator / fixedTimeStep`，保留给手动步进/诊断；
-- `alpha` 不会达到 1.0；如果累加器仍然大于等于一个步长，会被压到 `0.999 * fixedTimeStep`；
-- `reset()` 清空累加器，用于暂停/恢复。
+- `maxSubSteps` prevents the "death spiral": when a frame drops to a very slow rate, it will not catch up with unbounded steps;
+- Time exceeding `maxSubSteps` is discarded;
+- The `1e-9` step tolerance avoids floating-point boundary cases such as `0.3 / 0.1 = 2.9999999999999996` running one step short (which manifests as 2/4-step alternating jitter);
+- `alpha() = accumulator / fixedTimeStep`, reserved for manual stepping/diagnostics;
+- `alpha` never reaches 1.0; if the accumulator is still greater than or equal to one step, it is clamped to `0.999 * fixedTimeStep`;
+- `reset()` clears the accumulator, used for pause/resume.
 
-### 3.2 世界层
+### 3.2 World layer
 
-`BulletPhysicsWorld` 在构造时创建 `FixedStepClock(settings.fixedTimeStep(), settings.maxSubSteps())`。
+`BulletPhysicsWorld` creates `FixedStepClock(settings.fixedTimeStep(), settings.maxSubSteps())` at construction time.
 
-- `world.step(fixedTimeStep)`：**强制运行恰好一个固定步**，不受时钟累加器影响；适合确定性测试和 `/crythst step`；
-- `world.advance(realSeconds)`：先让时钟计算步数，再循环调用 `step(settings.fixedTimeStep())`，返回实际步数；
-- `world.interpolationAlpha()`：直接返回时钟的 alpha；
-- `world.setPaused(true)` 会重置时钟，恢复后不会补跑暂停期间的时间。
+- `world.step(fixedTimeStep)`: **forces exactly one fixed step**, unaffected by the clock accumulator; suitable for deterministic tests and `/crythst step`;
+- `world.advance(realSeconds)`: first lets the clock compute the step count, then loops calling `step(settings.fixedTimeStep())`, returning the actual number of steps;
+- `world.interpolationAlpha()`: returns the clock's alpha directly;
+- `world.setPaused(true)` resets the clock; after resuming, time spent paused is not caught up.
 
-### 3.3 Minecraft 层
+### 3.3 Minecraft layer
 
-`LevelPhysics.tick()` 每个 `END_SERVER_TICK` 只推进**一个服务端 tick 的游戏时间**
-（默认 `1 / tickRate = 50 ms`，而不是两次回调之间的墙钟时间）：
+`LevelPhysics.tick()` advances only **one server tick of game time** per `END_SERVER_TICK`
+(by default `1 / tickRate = 50 ms`, not the wall-clock time between two callbacks):
 
 ```java
 TickRateManager tickRate = level.getServer().tickRateManager();
@@ -170,54 +170,54 @@ for (PhysicsStructure structure : structures) {
 }
 ```
 
-原因：
+Rationale:
 
-- 渲染器**不再**用 Minecraft 的 tick partial tick 在两次服务端 tick 姿态之间插值：服务端 tick 与客户端 tick 没有相位锁定，会在某个客户端 tick 内突然换到下一对姿态。现在 `PoseTimeline` 按帧时间采样 `now - 一个平滑后的发布间隔`，本地和网络结构都约延迟一个 tick；
-- 如果物理步数由墙钟决定，`END_SERVER_TICK` 的调度抖动会让同一 tick 跑 2/3/4 个 1/60 步，即使姿态时间线正确，模拟速度本身也会忽快忽慢；
-- 按固定 tick 时间推进后，20 TPS + 1/60 s 固定步长稳定得到每 tick 3 步；1/120 s 则稳定 6 步（`maxSubSteps` 会自动预留至少 6+1 步）；
-- **不要**在 `world.advance` 内部每个 substep 都 `syncRenderPose`：substep 是在 tick 内成批执行的，插值缓冲应该保存 tick 边界姿态，而不是最后一个 substep 的姿态；
-- `serverTickTiming = false` 可恢复旧的墙钟追赶模式，仅用于 A/B 测试；
-- tick rate 被冻结时跳过物理推进和 block logic，但保留当前 render pose；
-- `/crythst timing` 输出 `wallDt`、`simDt`、`steps`、`fixedAlpha`、`poseDelta`、`stepJitter`、`poseJitter`；
-- `/crythst step <count>` 调用 `LevelPhysics#step(int)`，直接运行 `world.step(settings.fixedTimeStep())`，用于暂停时逐步检查。
+- The renderer **no longer** interpolates between two server-tick poses using Minecraft's tick partial tick: server ticks and client ticks are not phase-locked, so at some client tick it would suddenly switch to the next pair of poses. Now `PoseTimeline` samples `now - a smoothed publish interval` by frame time, so local and networked structures are both delayed by about one tick;
+- If physics steps were determined by wall-clock time, scheduling jitter in `END_SERVER_TICK` would make the same tick run 2/3/4 1/60 steps; even if the pose timeline were correct, the simulation speed itself would fluctuate;
+- After advancing by fixed tick time, 20 TPS + 1/60 s fixed timestep stably yields 3 steps per tick; 1/120 s stably yields 6 steps (`maxSubSteps` automatically reserves at least 6+1 steps);
+- **Do not** call `syncRenderPose` for every substep inside `world.advance`: substeps are executed in batches within a tick, and the interpolation buffer should hold the pose at tick boundaries, not the pose of the last substep;
+- `serverTickTiming = false` can restore the old wall-clock catch-up mode, for A/B testing only;
+- When tick rate is frozen, physics advancement and block logic are skipped, but the current render pose is retained;
+- `/crythst timing` outputs `wallDt`, `simDt`, `steps`, `fixedAlpha`, `poseDelta`, `stepJitter`, `poseJitter`;
+- `/crythst step <count>` calls `LevelPhysics#step(int)`, directly running `world.step(settings.fixedTimeStep())`, for step-by-step inspection while paused.
 
-> 注意：`WorldSettings.contactTolerance` 目前保存在设置中，但 Bullet 的扫掠查询使用的是 `SweepQuery#tolerance`，而不是这个全局字段。修改它不会改变 `SweepQuery` 的默认容差。
+> Note: `WorldSettings.contactTolerance` is currently stored in settings, but Bullet's sweep query uses `SweepQuery#tolerance`, not this global field. Modifying it will not change the default tolerance of `SweepQuery`.
 
 ---
 
-## 4. 原点重定位（rebasable origin）
+## 4. Origin rebasing (rebasable origin)
 
-### 4.1 为什么需要
+### 4.1 Why it is needed
 
-Minecraft 世界坐标可以达到数百万格。Bullet 原生使用单精度 `float`，在远离原点时会出现明显的精度抖动。Crythst 的做法：
+Minecraft world coordinates can reach millions of blocks. Bullet natively uses single-precision `float`, which exhibits noticeable precision jitter far from the origin. Crythst's approach:
 
-- **公共 API 始终使用世界空间 `double`**（`Transform3d`、`Vector3d`、`Aabb`、`OrientedBox`）；
-- Bullet 内部只保存相对于一个可移动 `origin` 的局部 `float` 坐标；
-- 当模拟区域漂远时，移动 `origin`，让 Bullet 重新回到数值精度较好的局部范围。
+- **The public API always uses world-space `double`** (`Transform3d`, `Vector3d`, `Aabb`, `OrientedBox`);
+- Bullet internally stores only local `float` coordinates relative to a movable `origin`;
+- When the simulated region drifts far away, move `origin` so Bullet returns to a local range with good numerical precision.
 
-`PhysicsWorld` 暴露：
+`PhysicsWorld` exposes:
 
 ```java
 Vector3d origin();
 void rebaseOrigin(Vector3dc newOrigin);
 ```
 
-### 4.2 转换规则
+### 4.2 Conversion rules
 
-`BulletConversions` 负责两种坐标的转换：
+`BulletConversions` handles conversion between the two coordinate spaces:
 
 ```java
 local = world - origin;
 world = local + origin;
 ```
 
-- 刚体位置、射线端点、扫掠端点、世界锚点约束、接触点都会经过这层转换；
-- `BodyHandle#transform()` 返回的是 `toWorld(local, origin)` 后的 `double` 世界坐标；
-- `BodyHandle#setTransform()` / `teleport()` 会把世界坐标减去当前 `origin` 再写入 Bullet。
+- Rigid body positions, ray endpoints, sweep endpoints, world-anchor constraints, and contact points all pass through this conversion layer;
+- `BodyHandle#transform()` returns the `double` world coordinates after `toWorld(local, origin)`;
+- `BodyHandle#setTransform()` / `teleport()` subtract the current `origin` from world coordinates before writing to Bullet.
 
-### 4.3 谁触发重定位
+### 4.3 Who triggers rebasing
 
-`LevelPhysics#maybeRebase()` 在每次 tick 后计算所有刚体位置的平均值：
+`LevelPhysics#maybeRebase()` computes the average of all rigid body positions after each tick:
 
 ```java
 Vector3d center = average(body.transform().position());
@@ -226,29 +226,29 @@ if (center.distanceSquared(world.origin()) > rebaseDistance * rebaseDistance) {
 }
 ```
 
-`rebaseDistance` 来自 `CrythstConfig`，默认 `2048.0` 格。
+`rebaseDistance` comes from `CrythstConfig`, defaulting to `2048.0` blocks.
 
-`BulletPhysicsWorld#rebaseOrigin` 的实现：
+Implementation of `BulletPhysicsWorld#rebaseOrigin`:
 
-1. 计算 `delta = newOrigin - origin`；
-2. 对每个 `BulletBodyHandle` 调用 `shiftLocalOrigin(delta)`，把 Bullet 局部位置减去 delta；
-3. 更新 `origin` 和 `WorldSettings.origin`。
+1. Compute `delta = newOrigin - origin`;
+2. Call `shiftLocalOrigin(delta)` on each `BulletBodyHandle`, subtracting delta from the Bullet local position;
+3. Update `origin` and `WorldSettings.origin`.
 
-由于刚体的世界位置 = 局部位置 + origin，局部位置减去 delta、origin 加上 delta，世界位置保持不变。
+Since a rigid body's world position = local position + origin, subtracting delta from the local position and adding delta to origin keeps the world position unchanged.
 
-### 4.4 已知限制
+### 4.4 Known limitations
 
-- **世界锚定约束**：创建 `bodyB == null` 的固定/铰链/滑轨/点约束时，世界锚点会被转换成**创建时** origin 下的局部坐标。`rebaseOrigin` 目前只平移刚体，不会重写 joint 内部保存的世界锚点。因此长距离重定位后，这类“锚定到世界”的约束可能出现偏移；需要时请在重定位后重建约束。
-- **结构姿态**：`PhysicsStructure` 的 `pose()` 是从刚体世界变换和质心偏移反推出来的，重定位本身不会改变结构世界姿态；但如果你缓存了 `BodyHandle` 的局部坐标或 Bullet 对象，重定位后需要重新读取。
-- **原生空间范围**：`CrythstPhysicsSpace` 的 AABB 固定为 `[-100000, 100000]` 的三次方；重定位让内容保持在这个范围内，但极端情况下仍应注意。
+- **World-anchored constraints**: when creating fixed/hinge/slider/point constraints with `bodyB == null`, the world anchor is converted to local coordinates under the origin **at creation time**. `rebaseOrigin` currently only translates rigid bodies and does not rewrite world anchors stored internally by joints. Therefore, after long-distance rebasing, such "anchored to the world" constraints may drift; rebuild the constraints after rebasing if needed.
+- **Structure pose**: `PhysicsStructure`'s `pose()` is derived from the rigid body world transform and center-of-mass offset; rebasing itself does not change the structure's world pose. However, if you have cached `BodyHandle` local coordinates or Bullet objects, you need to re-read them after rebasing.
+- **Native space bounds**: `CrythstPhysicsSpace`'s AABB is fixed to a cube of `[-100000, 100000]`; rebasing keeps content within this range, but extreme cases still deserve attention.
 
 ---
 
-## 5. 质量与惯性
+## 5. Mass and inertia
 
-### 5.1 普通刚体
+### 5.1 Regular rigid bodies
 
-`BodyDef` 的质量解析规则：
+`BodyDef` mass resolution rules:
 
 ```java
 if (!type.infiniteMass()) {
@@ -260,18 +260,18 @@ if (!type.infiniteMass()) {
 return 0; // STATIC / KINEMATIC
 ```
 
-- 动态刚体必须显式给 `mass`，或者形状可计算体积且材质密度为正；
-- `PlaneShape#volume()` 和 `ConvexHullShape#volume()` 返回 `0`，因此这两类动态刚体必须显式指定质量；
-- `CompoundShape#volume()` 是子形状体积之和；
-- `BodyDef.Builder#build()` 在动态刚体既没有质量、体积又为 0 时直接抛异常。
+- Dynamic rigid bodies must explicitly provide `mass`, or have a shape with computable volume and a material with positive density;
+- `PlaneShape#volume()` and `ConvexHullShape#volume()` return `0`, so these two kinds of dynamic rigid bodies must explicitly specify mass;
+- `CompoundShape#volume()` is the sum of the child shape volumes;
+- `BodyDef.Builder#build()` throws an exception when a dynamic rigid body has neither mass nor volume (volume 0).
 
-### 5.2 体素结构
+### 5.2 Voxel structures
 
-`VoxelColliderBuilder` 先做贪心合并，得到若干 `VoxelBox`，然后 `summarise`：
+`VoxelColliderBuilder` first performs greedy merging to produce several `VoxelBox`es, then calls `summarise`:
 
-1. **总质量**：`totalMass = Σ box.cellCount() * box.blockMass()`；
-2. **质心**：`centerOfMass = Σ (box.center() * box.mass()) / totalMass`（体素坐标，未缩放）；
-3. **每个盒的局部主惯性**：
+1. **Total mass**: `totalMass = Σ box.cellCount() * box.blockMass()`;
+2. **Center of mass**: `centerOfMass = Σ (box.center() * box.mass()) / totalMass` (voxel coordinates, unscaled);
+3. **Local principal inertia of each box**:
 
    ```text
    Ixx = m/12 * (sy² + sz²)
@@ -279,9 +279,9 @@ return 0; // STATIC / KINEMATIC
    Izz = m/12 * (sx² + sy²)
    ```
 
-   其中 `sx/sy/sz` 是盒的边长（乘以 `blockScale` 后的米）。
+   where `sx/sy/sz` are the box side lengths (in meters after multiplying by `blockScale`).
 
-4. **平行轴项**：
+4. **Parallel axis terms**:
 
    ```text
    Ixx += m * (ry² + rz²)
@@ -289,7 +289,7 @@ return 0; // STATIC / KINEMATIC
    Izz += m * (rx² + ry²)
    ```
 
-5. **惯性积**：
+5. **Products of inertia**:
 
    ```text
    Ixy = -m * rx * ry
@@ -297,18 +297,18 @@ return 0; // STATIC / KINEMATIC
    Iyz = -m * ry * rz
    ```
 
-   其中 `r = box.center() - centerOfMass`，再乘以 `blockScale`。
+   where `r = box.center() - centerOfMass`, then multiplied by `blockScale`.
 
-结果：
+Results:
 
-- `VoxelColliderData#mass()`：千克；
-- `VoxelColliderData#centerOfMass()`：体素坐标（未缩放）；
-- `VoxelColliderData#inertia()`：完整 3×3 张量，单位 kg·m²，关于质心；
-- `VoxelColliderData#inverseInertia()`：通过 `CrythstMath.invertInertia` 求逆，奇异时返回 `null`。
+- `VoxelColliderData#mass()`: kilograms;
+- `VoxelColliderData#centerOfMass()`: voxel coordinates (unscaled);
+- `VoxelColliderData#inertia()`: full 3×3 tensor, in kg·m², about the center of mass;
+- `VoxelColliderData#inverseInertia()`: inverted via `CrythstMath.invertInertia`, returning `null` when singular.
 
-### 5.3 复合形状以质心为原点
+### 5.3 Compound shapes use the center of mass as origin
 
-`VoxelColliderData#toCompoundShape()` 会把每个盒相对质心的偏移作为子形状变换：
+`VoxelColliderData#toCompoundShape()` uses each box's offset relative to the center of mass as the child shape transform:
 
 ```java
 offset = (box.center() - centerOfMass) * blockScale;
@@ -316,34 +316,34 @@ halfExtents = box.size() * blockScale * 0.5;
 builder.add(new BoxShape(halfExtents), Transform3d.of(offset));
 ```
 
-因此：
+Therefore:
 
-- 复合碰撞形状的局部原点 = 结构质心；
-- 刚体的 Bullet 位置 = 结构姿态变换后的质心位置；
-- `PhysicsStructure#pose()` 会把刚体位置减掉旋转后的 `centerOfMassOffset`，还原成“结构局部原点”的姿态；
-- 渲染插值使用的是**结构姿态**，不是刚体质心姿态。
+- The local origin of the compound collision shape = structure center of mass;
+- The rigid body's Bullet position = the center-of-mass position after the structure pose transform;
+- `PhysicsStructure#pose()` subtracts the rotated `centerOfMassOffset` from the rigid body position to recover the pose of the "structure local origin";
+- Render interpolation uses the **structure pose**, not the rigid body center-of-mass pose.
 
-`PhysicsStructure` 创建动态刚体时：
+When `PhysicsStructure` creates a dynamic rigid body:
 
 ```java
 builder.mass(collider.mass() * massScale);
 ```
 
-`massScale` 来自 `StructureDef#massScale()`，默认 `1.0`。静态/运动学结构不设置质量。
+`massScale` comes from `StructureDef#massScale()`, default `1.0`. Static/kinematic structures do not set mass.
 
-> 实现说明：`VoxelColliderData` 计算并暴露完整惯性张量；Bullet 刚体本身由复合碰撞形状推导旋转惯量。二者使用同一组合并盒和质心，因此旋转行为一致；如果你需要自定义惯量或做受力分析，直接读取 `collider.inertia()`。
+> Implementation note: `VoxelColliderData` computes and exposes the full inertia tensor; the Bullet rigid body itself derives rotational inertia from the compound collision shape. Both use the same set of merged boxes and center of mass, so rotational behavior is consistent; if you need custom inertia or force analysis, read `collider.inertia()` directly.
 
 ---
 
-## 6. 贪心体素合并
+## 6. Greedy voxel merging
 
-`VoxelColliderBuilder#build(VoxelVolume, VoxelColliderOptions)` 的目标是：**用尽量少的长方体覆盖所有实心体素，同时保持轴对齐碰撞表面不变**。
+The goal of `VoxelColliderBuilder#build(VoxelVolume, VoxelColliderOptions)` is: **cover all solid voxels with as few boxes as possible while keeping the axis-aligned collision surface unchanged**.
 
-结构生命周期应优先使用 `buildCached(VoxelVolume, VoxelColliderOptions, VoxelColliderHooks)`：它把 `(bounds, options, 体积内容哈希, hooks 内容哈希)` 映射到不可变 `VoxelColliderData`。缓存上限 128 项/单结构 32768 格；hooks 不提供 `contentHash`（或返回 0）时自动回退到普通构建。`VoxelColliderData#toCompoundShape()` 也会缓存自己的 `CompoundShape`，因此复制 prefab 的多个物理体共享同一份形状描述。
+Structure lifecycle should prefer `buildCached(VoxelVolume, VoxelColliderOptions, VoxelColliderHooks)`: it maps `(bounds, options, volume content hash, hooks content hash)` to an immutable `VoxelColliderData`. The cache limit is 128 entries / 32768 cells per structure; when hooks do not provide `contentHash` (or return 0), it automatically falls back to regular building. `VoxelColliderData#toCompoundShape()` also caches its own `CompoundShape`, so multiple physics bodies copied from a prefab share the same shape description.
 
-### 6.1 扫描顺序
+### 6.1 Scan order
 
-外层循环：
+Outer loops:
 
 ```text
 for y in [minY, maxY)
@@ -351,35 +351,35 @@ for y in [minY, maxY)
     for x in [minX, maxX)
 ```
 
-遇到未访问的实心体素时：
+When encountering an unvisited solid voxel:
 
-1. 沿 **+X** 扩展，直到不匹配或越界；
-2. 在已扩展的 X 宽度上，沿 **+Z** 扩展；
-3. 在已扩展的 X×Z 底面上，沿 **+Y** 扩展；
-4. 把整个 `extendX × extendY × extendZ` 区域标记为 visited；
-5. 生成一个 `VoxelBox(x, y, z, extendX, extendY, extendZ, material, blockMass)`。
+1. Extend along **+X** until a mismatch or out of bounds;
+2. On the extended X width, extend along **+Z**;
+3. On the extended X×Z base, extend along **+Y**;
+4. Mark the entire `extendX × extendY × extendZ` region as visited;
+5. Generate a `VoxelBox(x, y, z, extendX, extendY, extendZ, material, blockMass)`.
 
-### 6.2 匹配条件
+### 6.2 Matching conditions
 
-`matches(...)` 要求：
+`matches(...)` requires:
 
-- 目标体素是实心；
-- 目标体素未被访问；
-- 如果 `mergeDifferentMaterials == false`，目标体素的 `blockMass` 和 `PhysicsMaterial` 必须与起始体素完全相同；
-- 如果 `mergeDifferentMaterials == true`，只要求实心且未访问，合并后使用**起始体素**的材质和质量。
+- The target voxel is solid;
+- The target voxel has not been visited;
+- If `mergeDifferentMaterials == false`, the target voxel's `blockMass` and `PhysicsMaterial` must be exactly the same as the starting voxel;
+- If `mergeDifferentMaterials == true`, only solid and unvisited are required; after merging, the **starting voxel**'s material and mass are used.
 
-### 6.3 选项
+### 6.3 Options
 
-`VoxelColliderOptions` 是 record：
+`VoxelColliderOptions` is a record:
 
-| 字段 | 默认值 | 作用 |
+| Field | Default | Purpose |
 | --- | --- | --- |
-| `greedyMerge` | `true` | 关闭后每个实心体素生成一个 1×1×1 盒 |
-| `mergeDifferentMaterials` | `false` | 允许跨材质/质量合并 |
-| `blockScale` | `1.0` | 每个体素的米数 |
-| `maxCells` | `4_000_000` | 体素总数安全上限，超过直接抛异常 |
+| `greedyMerge` | `true` | When disabled, each solid voxel generates a 1×1×1 box |
+| `mergeDifferentMaterials` | `false` | Allow merging across materials/masses |
+| `blockScale` | `1.0` | Meters per voxel |
+| `maxCells` | `4_000_000` | Safety upper limit on total voxel count; exceeding it throws an exception |
 
-便捷方法：
+Convenience methods:
 
 ```java
 VoxelColliderOptions.DEFAULT
@@ -388,30 +388,30 @@ VoxelColliderOptions.DEFAULT
         .withMergedMaterials(false);
 ```
 
-### 6.4 复杂度与限制
+### 6.4 Complexity and limitations
 
-- 时间复杂度与体素总数和合并盒数量相关；最坏情况近似 O(cells)，但每个盒的扩展会重复检查边界；
-- `visited` 数组大小为 `bounds.volume()`，`maxCells` 防止内存爆炸；
-- 合并只沿轴对齐方向进行，不会生成旋转盒；
-- 合并后的复合形状仍然由轴对齐 `BoxShape` 组成，碰撞表面与逐体素盒一致（对于完整的 1×1×1 方块而言）。
+- Time complexity is related to the total voxel count and the number of merged boxes; worst case is approximately O(cells), but each box's extension repeatedly checks boundaries;
+- The `visited` array size is `bounds.volume()`; `maxCells` prevents memory blowup;
+- Merging only proceeds along axis-aligned directions and does not generate rotated boxes;
+- The merged compound shape still consists of axis-aligned `BoxShape`s, and the collision surface matches per-voxel boxes (for complete 1×1×1 blocks).
 
 ---
 
-## 7. OBB 与 15 轴 SAT
+## 7. OBB and 15-axis SAT
 
-### 7.1 OBB 表示
+### 7.1 OBB representation
 
-`OrientedBox` 是 record：
+`OrientedBox` is a record:
 
 ```java
 record OrientedBox(Vector3d center, Vector3d halfExtents, Quaterniond rotation)
 ```
 
-- `center`：世界空间中心；
-- `halfExtents`：三个半尺寸；
-- `rotation`：单位四元数。
+- `center`: world-space center;
+- `halfExtents`: three half dimensions;
+- `rotation`: unit quaternion.
 
-构造时会校验半尺寸为正、归一化四元数。常用构造：
+Construction validates that half extents are positive and the quaternion is normalized. Common constructors:
 
 ```java
 OrientedBox.fromAabb(aabb);                       // 轴对齐
@@ -419,35 +419,35 @@ OrientedBox.fromAabb(localBounds, transform);     // 本地 AABB + 刚体变换
 localBounds.toOrientedBox(transform);             // Aabb 的便捷方法
 ```
 
-`BodyHandle#obb()` 的默认实现就是：
+The default implementation of `BodyHandle#obb()` is:
 
 ```java
 OrientedBox.fromAabb(shape().localBounds(), transform())
 ```
 
-这与 `BodyHandle#aabb()` 不同：`aabb()` 来自 Bullet 的轴对齐包围盒，结构倾斜时会被膨胀；`obb()` 是紧致的、带旋转的包围盒。
+This differs from `BodyHandle#aabb()`: `aabb()` comes from Bullet's axis-aligned bounding box and is inflated when the structure is tilted; `obb()` is a tight, rotated bounding box.
 
-### 7.2 15 轴 SAT
+### 7.2 15-axis SAT
 
-`OrientedBox#intersects(OrientedBox)` 使用标准 OBB SAT，检查 15 个潜在分离轴：
+`OrientedBox#intersects(OrientedBox)` uses standard OBB SAT, checking 15 potential separating axes:
 
-1. A 的 3 个面法线（A 的局部轴）；
-2. B 的 3 个面法线（B 的局部轴）；
-3. A 的每个轴与 B 的每个轴的 9 个叉积轴。
+1. The 3 face normals of A (A's local axes);
+2. The 3 face normals of B (B's local axes);
+3. The 9 cross-product axes of each A axis with each B axis.
 
-对每个轴，把两个盒投影到轴上；如果存在一个轴上的投影区间不重叠，则两盒分离。
+For each axis, project both boxes onto the axis; if the projected intervals do not overlap on any axis, the boxes are separated.
 
-实现细节：
+Implementation details:
 
-- 使用 `EPSILON = 1e-9` 给 `absR` 加偏置，避免浮点误差导致错误分离；
-- 9 个叉积轴用循环下标 `i1=(i+1)%3`、`i2=(i+2)%3` 计算；
-- 退化情况（盒轴平行导致叉积接近零）由 epsilon 和标准 SAT 公式覆盖，不额外做特殊分支。
+- Use `EPSILON = 1e-9` to bias `absR`, avoiding false separation due to floating-point error;
+- The 9 cross-product axes are computed with loop indices `i1=(i+1)%3`, `i2=(i+2)%3`;
+- Degenerate cases (box axes parallel, making the cross product near zero) are covered by epsilon and the standard SAT formula, with no extra special branches.
 
-`intersects(Aabb)` 会把 AABB 转成 OBB 后复用同一套测试。
+`intersects(Aabb)` converts the AABB to an OBB and reuses the same tests.
 
-### 7.3 世界查询
+### 7.3 World queries
 
-`PhysicsWorld#query(OrientedBox box, BodyFilter filter)` 在 Bullet 实现中：
+`PhysicsWorld#query(OrientedBox box, BodyFilter filter)` in the Bullet implementation:
 
 ```java
 for (BulletBodyHandle body : bodies.values()) {
@@ -457,33 +457,33 @@ for (BulletBodyHandle body : bodies.values()) {
 }
 ```
 
-- 这是 **O(n)** 的精确后过滤，不是 broadphase 加速查询；
-- `BodyFilter.ALL` 是默认过滤器；
-- `BodyFilter.excluding(body)` 用 id 排除某个刚体；
-- 对大量刚体频繁查询时，建议先用自己的空间索引缩小候选集，或缓存结果。
+- This is an **O(n)** exact post-filter, not a broadphase-accelerated query;
+- `BodyFilter.ALL` is the default filter;
+- `BodyFilter.excluding(body)` excludes a rigid body by id;
+- When querying frequently against many rigid bodies, consider narrowing the candidate set with your own spatial index first, or caching results.
 
-### 7.4 射线与扫掠
+### 7.4 Rays and sweeps
 
-- `RayQuery` 是线段查询（`from` → `to`），不是无限射线；`fromDirection(origin, direction, maxDistance)` 会归一化方向并构造端点；
-- Bullet 返回的结果会按 `fraction` 升序排序；
-- `SweepQuery` 是凸形状扫掠；`tolerance` 小于等于 0 时回退到 `0.01`；
-- 两者都支持 `BodyFilter`；
-- 命中结果中的 `fraction` 在 `[0, 1]`，`distance = 总长度 * fraction`。
+- `RayQuery` is a segment query (`from` → `to`), not an infinite ray; `fromDirection(origin, direction, maxDistance)` normalizes the direction and constructs the endpoint;
+- Results returned by Bullet are sorted in ascending `fraction` order;
+- `SweepQuery` is a convex-shape sweep; when `tolerance` is less than or equal to 0 it falls back to `0.01`;
+- Both support `BodyFilter`;
+- The `fraction` in hit results is in `[0, 1]`, and `distance = total length * fraction`.
 
 ---
 
-## 8. 任意方向重力
+## 8. Arbitrary-direction gravity
 
-### 8.1 世界重力
+### 8.1 World gravity
 
-`WorldSettings` 的 `gravity` 是普通 `Vector3d`，没有任何“必须朝 -Y”的假设：
+`WorldSettings`' `gravity` is a plain `Vector3d`, with no assumption that it must point toward -Y:
 
 ```java
 WorldSettings.defaults().withGravity(new Vector3d(9.81, 0.0, 0.0));
 WorldSettings.withGravity(new Vector3d(0.0, -1.0, 0.0), 3.71);
 ```
 
-`WorldSettings#up()` 的定义：
+Definition of `WorldSettings#up()`:
 
 ```java
 if (gravity.lengthSquared() < 1e-12) {
@@ -492,29 +492,29 @@ if (gravity.lengthSquared() < 1e-12) {
 return gravity.negate().normalize();
 ```
 
-`PhysicsWorld` 也暴露 `gravity()`、`up()`、`gravityMagnitude()`。
+`PhysicsWorld` also exposes `gravity()`, `up()`, `gravityMagnitude()`.
 
-运行时修改：
+Runtime modification:
 
 ```java
 world.setGravity(new Vector3d(0.0, 0.0, -9.81));
 ```
 
-`BulletPhysicsWorld#setGravity` 会：
+`BulletPhysicsWorld#setGravity` does the following:
 
-1. 更新 `WorldSettings`；
-2. 调用 `space.setGravity(...)`；
-3. 对所有 **DYNAMIC** 刚体重新 `applyGravity()` 并唤醒。
+1. Update `WorldSettings`;
+2. Call `space.setGravity(...)`;
+3. Re-`applyGravity()` and wake all **DYNAMIC** rigid bodies.
 
-### 8.2 每刚体覆盖与缩放
+### 8.2 Per-body overrides and scaling
 
-`BodyDef` 和 `BodyHandle` 支持：
+`BodyDef` and `BodyHandle` support:
 
-- `gravityScale(double)` / `setGravityScale(double)`：乘以世界重力；
-- `gravityOverride(Vector3dc)` / `setGravityOverride(Vector3dc)`：直接使用该向量，忽略世界重力和 `gravityScale`；
-- `clearGravityOverride()`：恢复世界重力 × scale。
+- `gravityScale(double)` / `setGravityScale(double)`: multiply world gravity;
+- `gravityOverride(Vector3dc)` / `setGravityOverride(Vector3dc)`: use the vector directly, ignoring world gravity and `gravityScale`;
+- `clearGravityOverride()`: restore world gravity × scale.
 
-`BulletBodyHandle#applyGravity()` 的逻辑：
+Logic of `BulletBodyHandle#applyGravity()`:
 
 ```java
 if (type != DYNAMIC) {
@@ -526,120 +526,120 @@ if (type != DYNAMIC) {
 }
 ```
 
-注意：
+Notes:
 
-- 在 `createBody` 中，`applyGravity()` 是在刚体加入 `PhysicsSpace` **之后**调用的，因为 Bullet 在加入空间时会用空间重力覆盖每刚体重力；
-- `setGravityScale`、`setGravityOverride`、`clearGravityOverride` 都会立即重新应用；
-- `setType` 切换到 `STATIC` / `KINEMATIC` 时会把重力清零，切回 `DYNAMIC` 时重新应用。
+- In `createBody`, `applyGravity()` is called **after** the rigid body is added to the `PhysicsSpace`, because Bullet overrides per-body gravity with the space gravity when the body is added;
+- `setGravityScale`, `setGravityOverride`, and `clearGravityOverride` all reapply immediately;
+- `setType` clears gravity when switching to `STATIC` / `KINEMATIC`, and reapplies it when switching back to `DYNAMIC`.
 
-### 8.3 角色
+### 8.3 Characters
 
-`CharacterDef` 可以选择显式 `up`；不设置时使用 `world.up()`。`BulletCharacterController` 会把角色的重力设置为 `world.gravity() * def.gravityScale()`，并调用 Bullet 的 `setUp`。因此角色控制器同样支持侧向或倒置重力。
+`CharacterDef` can specify an explicit `up`; when unset, `world.up()` is used. `BulletCharacterController` sets the character's gravity to `world.gravity() * def.gravityScale()` and calls Bullet's `setUp`. Character controllers therefore also support lateral or inverted gravity.
 
 ---
 
-## 9. 世界地形碰撞
+## 9. World terrain collision
 
-`LevelPhysics` 持有一个 `TerrainCollision`：
+`LevelPhysics` holds a `TerrainCollision`:
 
-- 收集所有非地形刚体的 AABB，按当前速度和 `worldCollisionLookahead` 扩展运动预取范围；
-- 以 16×16×16 section 为键懒加载；每个 section 使用方块的真实碰撞形状（楼梯、台阶、栅栏等保留精确盒）并贪心合并成静态复合刚体；
-- 刚体进入新 section 时立即补齐；`worldCollisionRefreshTicks` 是校验/重试上限；
-- 地形刚体使用 `TerrainBody` 作为 userData，调试渲染会跳过它们；
-- `LevelChunkTerrainMixin` 在方块变化后使对应 section（以及跨 section 边界的相邻 section）失效，先构建替换体再移除旧体，避免一 tick 空洞；
-- 缓存上限由 `worldCollisionMaxSections` 控制，`worldCollisionRadius` 仍作为基本范围。
+- Collects the AABBs of all non-terrain rigid bodies, extending the motion prefetch range according to current velocity and `worldCollisionLookahead`;
+- Lazily loads keyed by 16×16×16 sections; each section uses the blocks' real collision shapes (stairs, slabs, fences, etc. keep precise boxes) and greedily merges them into static compound rigid bodies;
+- When a rigid body enters a new section, it is filled in immediately; `worldCollisionRefreshTicks` is the verification/retry limit;
+- Terrain rigid bodies use `TerrainBody` as userData; debug rendering skips them;
+- `LevelChunkTerrainMixin` invalidates the corresponding section (and adjacent sections crossing section boundaries) after a block change, building the replacement volume before removing the old one to avoid a one-tick hole;
+- The cache limit is controlled by `worldCollisionMaxSections`; `worldCollisionRadius` still serves as the base range.
 
-实现细节、软上限和当前限制以 [terrain-collision.md](../03-physics/terrain-collision.md) 为准（该文档由地形碰撞负责人维护）。
+For implementation details, soft limits, and current limitations, see [terrain-collision.md](../03-physics/terrain-collision.md) (maintained by the terrain collision owner).
 
-## 10. 玩家重力方向
+## 10. Player gravity direction
 
-玩家重力使用一个极小的 Mixin：
+Player gravity uses a very small Mixin:
 
-- `LivingEntityTravelMixin` 在 `LivingEntity#travelInAir` 返回时注入；
-- 默认没有任何覆盖，Mixin 直接返回，原版重力行为不变；
-- `PlayerGravity` 以玩家 UUID 保存 `FIXED` 或 `LOOK` 模式；`LOOK` 在启用时采样一次视线方向并冻结，避免相机姿态反过来跟随鼠标形成反馈回路；
-- 有覆盖时，把 `(direction - (0,-1,0)) * gravity` 叠加到速度上：抵消原版向下的 Y 分量，再加入目标方向的 X/Y/Z 加速度；
-- 单人游戏中服务端 `ServerPlayer` 与客户端 `LocalPlayer` 共享同一 UUID 和静态表，所以客户端预测方向一致；
-- 专用服务器目前没有把方向同步给客户端，需要后续网络层。
+- `LivingEntityTravelMixin` injects at the return of `LivingEntity#travelInAir`;
+- By default there is no override, and the Mixin returns directly, leaving vanilla gravity behavior unchanged;
+- `PlayerGravity` stores `FIXED` or `LOOK` mode per player UUID; `LOOK` samples the look direction once when enabled and freezes it, preventing the camera pose from following the mouse and forming a feedback loop;
+- When there is an override, `(direction - (0,-1,0)) * gravity` is added to velocity: canceling vanilla's downward Y component and adding acceleration in the target X/Y/Z direction;
+- In singleplayer, the server `ServerPlayer` and client `LocalPlayer` share the same UUID and static table, so client-side prediction direction is consistent;
+- Dedicated servers currently do not synchronize the direction to clients; a network layer is needed later.
 
-默认方向始终是原版向下 `(0,-1,0)`；`PlayerGravity.reset` 可移除覆盖。
+The default direction is always vanilla downward `(0,-1,0)`; `PlayerGravity.reset` can remove the override.
 
-## 11. 结构生命周期
+## 11. Structure lifecycle
 
-### 11.1 创建
+### 11.1 Creation
 
 ```java
 VoxelColliderData collider = VoxelColliderBuilder.build(volume, options);
 PhysicsStructure structure = new PhysicsStructure(world, definition);
 ```
 
-`PhysicsStructure` 构造函数依次做：
+The `PhysicsStructure` constructor does the following in order:
 
-1. 保存 `VoxelVolume`、`VoxelColliderOptions`、`blockScale`、`massScale`；
-2. 调用 `VoxelColliderBuilder.build` 生成合并盒、质量、质心、惯性；
-3. 如果 `collider.mass() <= 0`，抛 `IllegalArgumentException("Structure volume contains no solid blocks")`；
-4. 计算 `centerOfMassOffset = collider.centerOfMass() * blockScale`；
-5. 计算刚体变换：`bodyTransform = pose.transformPoint(centerOfMassOffset)`，旋转不变；
-6. 用 `collider.toCompoundShape()` 创建 `BodyDef`：
-   - 类型来自 `StructureDef#type()`；
-   - 材质、过滤器、阻尼、CCD、userData 来自 `StructureDef`；
-   - 动态刚体质量 = `collider.mass() * massScale`；
-7. `world.createBody(...)`；
-8. `body.setUserData(this)`，让接触/调试代码可以从刚体找回结构；
-9. `renderPose.reset(pose())` 与 `renderTimeline.reset(pose(), now)` 初始化两个渲染缓冲。
+1. Store `VoxelVolume`, `VoxelColliderOptions`, `blockScale`, `massScale`;
+2. Call `VoxelColliderBuilder.build` to generate merged boxes, mass, center of mass, and inertia;
+3. If `collider.mass() <= 0`, throw `IllegalArgumentException("Structure volume contains no solid blocks")`;
+4. Compute `centerOfMassOffset = collider.centerOfMass() * blockScale`;
+5. Compute the rigid body transform: `bodyTransform = pose.transformPoint(centerOfMassOffset)`, rotation unchanged;
+6. Create `BodyDef` with `collider.toCompoundShape()`:
+   - Type comes from `StructureDef#type()`;
+   - Material, filter, damping, CCD, and userData come from `StructureDef`;
+   - Dynamic rigid body mass = `collider.mass() * massScale`;
+7. `world.createBody(...)`;
+8. `body.setUserData(this)`, so contact/debug code can find the structure from the rigid body;
+9. `renderPose.reset(pose())` and `renderTimeline.reset(pose(), now)` initialize the two render buffers.
 
-### 11.2 运行时姿态
+### 11.2 Runtime pose
 
-- `pose()`：当前结构姿态（结构局部原点，不是质心）；
-- `setPose(Transform3d)`：设置结构姿态并唤醒刚体，同时 `reset` 旧插值缓冲和 `PoseTimeline`（直接设置视为不连续）；
-- `teleport(Transform3d)`：设置姿态、清速度、清力、唤醒，并 `reset` 两个渲染缓冲（不插值跨越传送）；
-- `syncRenderPose()`：把当前 `pose()` 连同 `System.nanoTime()` 推入 `PoseTimeline`，并同步推入旧 `InterpolatedPose`；每个服务端 tick 调用一次（不是每个固定 substep）；
-- `interpolatedPoseAt(nowNanos)` / `renderStateAt(nowNanos)`：按帧时间采样 timestamped 时间线；
-- `interpolatedPose(alpha)` / `renderState(alpha)`：旧 API；`renderState(alpha)` 现在忽略 `alpha` 并调用 `renderStateAt(System.nanoTime())`。
+- `pose()`: current structure pose (structure local origin, not the center of mass);
+- `setPose(Transform3d)`: sets the structure pose and wakes the rigid body, while `reset`ting the old interpolation buffer and `PoseTimeline` (a direct set is treated as discontinuous);
+- `teleport(Transform3d)`: sets the pose, clears velocity, clears forces, wakes the body, and `reset`s both render buffers (no interpolation across a teleport);
+- `syncRenderPose()`: pushes the current `pose()` together with `System.nanoTime()` into `PoseTimeline`, and also pushes it into the legacy `InterpolatedPose`; called once per server tick (not per fixed substep);
+- `interpolatedPoseAt(nowNanos)` / `renderStateAt(nowNanos)`: sample the timestamped timeline by frame time;
+- `interpolatedPose(alpha)` / `renderState(alpha)`: legacy APIs; `renderState(alpha)` now ignores `alpha` and calls `renderStateAt(System.nanoTime())`.
 
-`StructureRenderState` 的所有重字段都共享不可变数据；它只把姿态采样出来，因此可以安全地跨线程交给渲染器。
+All heavy fields of `StructureRenderState` share immutable data; it only samples the pose, so it can safely be handed across threads to the renderer.
 
-### 11.3 方块编辑与重建
+### 11.3 Block editing and rebuilding
 
 ```java
 structure.reindex(newVolume);
 ```
 
-`reindex` 会：
+`reindex` does the following:
 
-1. 记录旧的刚体世界姿态；
-2. 由旧姿态和旧质心偏移反推结构世界位置；
-3. 重新构建 `VoxelColliderData`；
-4. 替换 `collider` 和 `centerOfMassOffset`；
-5. 调用 `body.setShape(newCollider.toCompoundShape(), newMass)`（动态时使用新质量，非动态传 0）；
-6. 根据新质心偏移重新计算刚体世界位置，保持结构世界姿态不变；
-7. 唤醒刚体并 `syncRenderPose()`。
+1. Record the old rigid body world pose;
+2. Derive the structure world position from the old pose and old center-of-mass offset;
+3. Rebuild `VoxelColliderData`;
+4. Replace `collider` and `centerOfMassOffset`;
+5. Call `body.setShape(newCollider.toCompoundShape(), newMass)` (use the new mass when dynamic, pass 0 when not dynamic);
+6. Recompute the rigid body world position based on the new center-of-mass offset, keeping the structure world pose unchanged;
+7. Wake the rigid body and `syncRenderPose()`.
 
-如果新体积没有实心方块，会抛 `IllegalArgumentException`，旧 collider 不会被替换。
+If the new volume has no solid blocks, an `IllegalArgumentException` is thrown and the old collider is not replaced.
 
-### 11.4 关闭
+### 11.4 Closing
 
-- `PhysicsStructure#close()` 幂等，调用 `world.removeBody(body)`；
-- `PhysicsStructure#closed()` 返回是否已关闭；
-- 如果结构由 `LevelPhysics` 管理，**应使用 `LevelPhysics#removeStructure(structure)`**。它会先从 `structures` 列表移除、刷新 `renderStructures`，再调用 `structure.close()`；直接调用 `close()` 不会从 `LevelPhysics` 的列表里移除引用。
-- `LevelPhysics#close()` 会关闭该维度所有结构并关闭 `PhysicsWorld`；
-- `MinecraftPhysics#unload(ServerLevel)` 在维度卸载时移除并关闭对应 `LevelPhysics`；
-- `MinecraftPhysics#closeAll()` 在服务器停止时关闭所有维度。
+- `PhysicsStructure#close()` is idempotent and calls `world.removeBody(body)`;
+- `PhysicsStructure#closed()` returns whether it has been closed;
+- If the structure is managed by `LevelPhysics`, **use `LevelPhysics#removeStructure(structure)`**. It first removes it from the `structures` list, refreshes `renderStructures`, then calls `structure.close()`; calling `close()` directly does not remove the reference from `LevelPhysics`'s list.
+- `LevelPhysics#close()` closes all structures in that dimension and closes the `PhysicsWorld`;
+- `MinecraftPhysics#unload(ServerLevel)` removes and closes the corresponding `LevelPhysics` when a dimension unloads;
+- `MinecraftPhysics#closeAll()` closes all dimensions when the server stops.
 
-### 11.5 类型与材质
+### 11.5 Types and materials
 
-- `structure.setKinematic(true/false)` 在 `KINEMATIC` 和 `DYNAMIC` 之间切换；
-- `structure.setMaterial(material)` 更新摩擦/弹性/滚动阻力等；
-- `structure.body()` 可以直接访问底层 `BodyHandle`，用于施加力/冲量、设置重力覆盖、修改线性/角因子等；
-- `structure.applyCentralImpulse(...)` 和 `applyImpulseAt(...)` 是常用快捷方法。
+- `structure.setKinematic(true/false)` switches between `KINEMATIC` and `DYNAMIC`;
+- `structure.setMaterial(material)` updates friction/restitution/rolling resistance, etc.;
+- `structure.body()` gives direct access to the underlying `BodyHandle`, for applying forces/impulses, setting gravity overrides, modifying linear/angular factors, etc.;
+- `structure.applyCentralImpulse(...)` and `applyImpulseAt(...)` are common convenience methods.
 
 ---
 
-## 12. 选择、碰撞与调试渲染
+## 12. Selection, collision, and debug rendering
 
-### 12.1 服务端：姿态与调试快照
+### 12.1 Server: poses and debug snapshots
 
-`LevelPhysics.tick()` 每个服务端 tick 推进物理，然后：
+`LevelPhysics.tick()` advances physics each server tick, then:
 
 ```java
 for (PhysicsStructure structure : structures) {
@@ -649,31 +649,31 @@ renderDebugSnapshot = world.debugSnapshot();  // 不可变快照，每 tick 发�
 timing.record(...);
 ```
 
-`BulletPhysicsWorld#debugSnapshot()` 返回 `PhysicsDebugSnapshot`：
+`BulletPhysicsWorld#debugSnapshot()` returns `PhysicsDebugSnapshot`:
 
-| 字段 | 内容 |
+| Field | Content |
 | --- | --- |
-| `backend` / `backendVersion` | 后端名称和版本 |
-| `origin` | 当前物理原点 |
-| `gravity` / `up` | 世界重力与上方向 |
-| `stats` | 最近一步的 `StepStats` |
-| `bodies` | 每个刚体的 `BodyDebugInfo`（id、类型、pose、OBB、AABB、active、terrain） |
-| `contacts` | 最近一步保留的 `ContactEvent` 列表；仅在显式 `setDebugContactCapture(true)` 时填充 |
+| `backend` / `backendVersion` | Backend name and version |
+| `origin` | Current physics origin |
+| `gravity` / `up` | World gravity and up direction |
+| `stats` | `StepStats` from the most recent step |
+| `bodies` | `BodyDebugInfo` for each rigid body (id, type, pose, OBB, AABB, active, terrain) |
+| `contacts` | `ContactEvent` list retained from the most recent step; only populated when `setDebugContactCapture(true)` is explicitly enabled |
 
-快照与结构列表都通过 `volatile` 字段发布：
+Both the snapshot and the structure list are published through `volatile` fields:
 
 ```java
 private volatile List<PhysicsStructure> renderStructures = List.of();
 private volatile PhysicsDebugSnapshot renderDebugSnapshot;
 ```
 
-注意：当前集成没有自动调用 `setDebugContactCapture(true)`，所以快照的 `contacts` 通常为空。`crythst:physics_contacts` 层仍会绘制物理原点、重力/上方向轴，但一般没有接触点，除非调用方显式开启了采集。
+Note: the current integration does not automatically call `setDebugContactCapture(true)`, so the snapshot's `contacts` is usually empty. The `crythst:physics_contacts` layer still draws the physics origin and gravity/up axes, but generally has no contact points unless the caller explicitly enables capture.
 
-### 12.2 选择与瞄准
+### 12.2 Selection and targeting
 
-完整命中字段、合并规则和点击路径见 [selection-targeting.md](../05-interaction/selection-targeting.md)。
+See [selection-targeting.md](../05-interaction/selection-targeting.md) for the complete hit fields, merge rules, and click paths.
 
-客户端选择只有一条路径：
+Client selection has only one path:
 
 ```
 Minecraft.pick / 原版 outline / 交互
@@ -690,15 +690,15 @@ StructureSelection.clip(...)             // 原版 clip + 最近结构 hit 合�
 StructureBlockHitResult extends BlockHitResult
 ```
 
-`StructureBlockHitResult` 同时携带 body id、结构姿态、结构局部体素 x/y/z、局部/世界命中面、`blockScale`、`BlockState`、世界命中点和相邻放置体素。真实方块/流体命中更近时始终优先，结构只在与原版命中比较时严格更近才胜出（`1e-4` 浮点容差）。
+`StructureBlockHitResult` carries the body id, structure pose, structure-local voxel x/y/z, local/world hit face, `blockScale`, `BlockState`, world hit point, and adjacent placement voxel. A real block/fluid hit closer than the structure always takes priority; a structure only wins when it is strictly closer than the vanilla hit (with a `1e-4` floating-point tolerance).
 
-因此 `Minecraft.hitResult`、原版轮廓提取、挖掘/放置/拾取都读取同一个命中，不再有第二套结构射线。服务端在 `StructureInteraction.raycast(player)` 中从服务端眼睛和 `PlayerGravity.lookDirection(player)` 重新做权威射线，并用真实方块 clip 做遮挡检查。
+Therefore `Minecraft.hitResult`, vanilla outline extraction, and breaking/placing/picking all read the same hit; there is no second structure raycast. On the server, `StructureInteraction.raycast(player)` redoes the authoritative ray from the server-side eyes and `PlayerGravity.lookDirection(player)`, and uses a real block clip for occlusion checks.
 
-轮廓由 `StructureSelectionOutline` 发布 `BlockOutlineRenderState`，`StructureBlockOutlineMixin` 识别同一对象后把结构 pose 和 `blockScale` 应用到原版 `submitHitOutline`。任意旋转/缩放下局部 shape 的顶点会随 pose 精确变换；线型、颜色和屏幕空间线宽保持原版。
+The outline is published by `StructureSelectionOutline` as `BlockOutlineRenderState`; `StructureBlockOutlineMixin` recognizes the same object and applies the structure pose and `blockScale` to vanilla `submitHitOutline`. Under arbitrary rotation/scaling, local shape vertices transform exactly with the pose; line style, color, and screen-space line width remain vanilla.
 
-### 12.3 实体碰撞
+### 12.3 Entity collision
 
-结构碰撞不再有 post-tick 管理器和接触传送：
+Structure collision no longer has a post-tick manager or contact teleportation:
 
 ```
 Entity.move(MoverType, Vec3)
@@ -722,58 +722,58 @@ vanilla Entity.collide(structure-clear motion)
 vanilla Entity.move 执行最终移动、台阶、落地和碰撞标记
 ```
 
-结果：
+Results:
 
-- 实体被结构挡住、沿墙滑动、落在结构上，并与原版 `onGround` / 碰撞标记一致；
-- 不发送 `ServerPlayer.connection.teleport`，不再逐 tick 传送玩家；
-- 服务端和客户端运行同一求解器，客户端姿态来自本地时间线或网络快照；
-- 结构从不被实体推动，求解器只读结构姿态和碰撞盒。
+- Entities are blocked by structures, slide along walls, land on structures, and remain consistent with vanilla `onGround` / collision flags;
+- No `ServerPlayer.connection.teleport` is sent; players are no longer teleported every tick;
+- Server and client run the same solver; client poses come from the local timeline or network snapshots;
+- Structures are never pushed by entities; the solver only reads structure poses and collision boxes.
 
-移动平台搭乘由 `EntityStructureRidingManager` 在物理 tick 之后处理：玩家继承平台每 tick 位移到速度，非玩家实体使用 `setPos`。详见 [entity-physics-collision.md](../03-physics/entity-physics-collision.md) 和 [entity-structure-riding.md](../03-physics/entity-structure-riding.md)。
+Moving-platform riding is handled by `EntityStructureRidingManager` after the physics tick: players inherit the platform's per-tick displacement into velocity, while non-player entities use `setPos`. See [entity-physics-collision.md](../03-physics/entity-physics-collision.md) and [entity-structure-riding.md](../03-physics/entity-structure-riding.md) for details.
 
-### 12.4 调试渲染：F3 + F6
+### 12.4 Debug rendering: F3 + F6
 
-每个条目的绘制内容和限制见 [debug-rendering.md](../07-rendering-textures/debug-rendering.md)。
+See [debug-rendering.md](../07-rendering-textures/debug-rendering.md) for the drawn content and limitations of each entry.
 
-`DebugScreenEntriesMixin` 把 Crythst 条目注册进原版调试条目表。所有 `physics*` 条目都是 `RENDERER` 类别且不加入任何默认 profile，因此默认 `NEVER`；`crythst:physics` 是总开关，打开后启用下面全部层。
+`DebugScreenEntriesMixin` registers Crythst entries into the vanilla debug entry table. All `physics*` entries are in the `RENDERER` category and are not added to any default profile, so they default to `NEVER`; `crythst:physics` is the master switch that enables all layers below when turned on.
 
-| 条目 | 默认 | 绘制内容 |
+| Entry | Default | Drawn content |
 | --- | --- | --- |
-| `crythst:physics` | NEVER | 总开关，启用所有物理层 |
-| `crythst:physics_colliders` | NEVER | 每个结构的合并 `VoxelBox`（按材质着色）和自定义 fractional collider parts |
-| `crythst:physics_bounds` | NEVER | 结构整体 OBB、世界 AABB 和 body id/active 标签 |
-| `crythst:physics_dynamics` | NEVER | 质心、结构原点、原点→质心连线、结构局部前/上/右轴 |
-| `crythst:physics_contacts` | NEVER | 物理原点、重力/上方向箭头、接触点/法线（若已开启采集） |
-| `crythst:physics_bodies` | NEVER | 非结构、非地形、非静态的 loose body OBB |
-| `crythst:structure_target` | IN_OVERLAY | F3 文本：命中的 body id、结构局部体素、方块状态、结构姿态/缩放、世界命中和面 |
+| `crythst:physics` | NEVER | Master switch, enables all physics layers |
+| `crythst:physics_colliders` | NEVER | Merged `VoxelBox`es per structure (colored by material) and custom fractional collider parts |
+| `crythst:physics_bounds` | NEVER | Whole-structure OBB, world AABB, and body id/active labels |
+| `crythst:physics_dynamics` | NEVER | Center of mass, structure origin, origin→center-of-mass line, structure-local forward/up/right axes |
+| `crythst:physics_contacts` | NEVER | Physics origin, gravity/up arrows, contact points/normals (if capture is enabled) |
+| `crythst:physics_bodies` | NEVER | OBBs of loose bodies that are not structures, terrain, or static |
+| `crythst:structure_target` | IN_OVERLAY | F3 text: hit body id, structure-local voxel, block state, structure pose/scale, world hit and face |
 
-`DebugRendererMixin` 只在 `crythst:physics` 条目启用时把 `CrythstPhysicsDebugRenderer` 加入原版 debug renderer 列表；它再按各子条目调用 `PhysicsGizmoRenderer.emitColliders/emitBounds/emitDynamics/emitContacts` 和 `LooseBodyRenderer.emit`。所有姿态通过 `renderStateAt(frameNanos)` 采样同一个 `PoseTimeline`。
+`DebugRendererMixin` adds `CrythstPhysicsDebugRenderer` to the vanilla debug renderer list only when the `crythst:physics` entry is enabled; it then calls `PhysicsGizmoRenderer.emitColliders/emitBounds/emitDynamics/emitContacts` and `LooseBodyRenderer.emit` per sub-entry. All poses sample the same `PoseTimeline` via `renderStateAt(frameNanos)`.
 
-### 12.5 单人/多人边界
+### 12.5 Singleplayer/multiplayer boundary
 
-`ClientPhysicsView` 只在 `Minecraft#getSingleplayerServer()` 非空时读取本地 `LevelPhysics`：
+`ClientPhysicsView` reads the local `LevelPhysics` only when `Minecraft#getSingleplayerServer()` is non-null:
 
-- 单人：结构渲染、选择、碰撞和 `crythst:physics*` 调试层都可以读取同一进程内的服务端快照；
-- 多人：结构渲染、选择、实体碰撞读取 `ClientStructureCache` 网络快照；`crythst:physics*` 调试层没有本地物理世界，因此不绘制；
-- `crythst:structure_target` 是纯客户端文本，多人只要同步了结构命中也能显示。
+- Singleplayer: structure rendering, selection, collision, and `crythst:physics*` debug layers can all read the server snapshot within the same process;
+- Multiplayer: structure rendering, selection, and entity collision read the `ClientStructureCache` network snapshot; `crythst:physics*` debug layers have no local physics world and therefore draw nothing;
+- `crythst:structure_target` is pure client-side text; in multiplayer it can display as long as structure hits are synchronized.
 
-### 12.6 调试命令
+### 12.6 Debug commands
 
-- `/crythst timing`：固定步长、步数、抖动、姿态 delta，并在客户端类可用时追加 `BatchedStructureRenderer.poseDiagnosticsText()`；
-- `/crythst align`：打印 body = structure + R*COM、碰撞 = body*(voxel-COM)、渲染 = structure*voxel 的一致性检查；
-- `/crythst entitydebug`：只读的实体/结构碰撞诊断；
-- `/crythst debug`：翻转 `CrythstConfig#debug` 字段。F3+F6 调试层仍由各自条目控制；`config.debug` 或任一可见 Crythst 调试层会启用接触捕获和每 tick 调试快照，默认关闭以避免服务端开销。
+- `/crythst timing`: fixed timestep, step count, jitter, pose delta, and appends `BatchedStructureRenderer.poseDiagnosticsText()` when client classes are available;
+- `/crythst align`: prints consistency checks for body = structure + R*COM, collision = body*(voxel-COM), rendering = structure*voxel;
+- `/crythst entitydebug`: read-only entity/structure collision diagnostics;
+- `/crythst debug`: toggles the `CrythstConfig#debug` field. F3+F6 debug layers are still controlled by their respective entries; `config.debug` or any visible Crythst debug layer enables contact capture and per-tick debug snapshots, off by default to avoid server overhead.
 
 ---
 
-## 13. 性能与扩展点
+## 13. Performance and extension points
 
-- **Broadphase**：`WorldSettings#broadphase()` 支持 `DBVT`（默认）、`AXIS_SWEEP_3`、`SIMPLE`；
-- **求解器迭代**：`solverIterations` 默认 10；
-- **确定性**：`deterministic == true` 时启用 Bullet 的确定性调度并强制更新 AABB；
-- **休眠**：`allowSleep` / `BodyDef#allowSleep`；
-- **CCD**：`BodyDef#ccd` / `ccdRadius`，结构也可通过 `StructureDef#ccd` 开启；
-- **接触监听**：只有注册了 `ContactListener` 或启用 `setDebugContactCapture(true)` 时才会请求 Bullet 收集 manifold；
-- **结构重建**：`reindex` 仍是 O(体素总数) 的内容哈希/校验，但 `VoxelColliderBuilder.buildCached` 会按内容指纹复用不可变 `VoxelColliderData` 与 `CompoundShape`；无方块变化时 `PhysicsStructure` 不再重建 Bullet shape。相同 prefab 的多个物理体共享同一份碰撞盒、质量和形状数据。频繁小改动仍建议批量合并后再重建；
-- **查询**：OBB 查询是 O(n) 后过滤；大量查询时请自行维护空间索引；
-- **原生库**：所有平台原生库都打进 jar，首次加载会解压到临时目录；详见 [platforms.md](../00-import/platforms.md)。
+- **Broadphase**: `WorldSettings#broadphase()` supports `DBVT` (default), `AXIS_SWEEP_3`, `SIMPLE`;
+- **Solver iterations**: `solverIterations` defaults to 10;
+- **Determinism**: when `deterministic == true`, enables Bullet's deterministic scheduling and forces AABB updates;
+- **Sleeping**: `allowSleep` / `BodyDef#allowSleep`;
+- **CCD**: `BodyDef#ccd` / `ccdRadius`; structures can also enable it via `StructureDef#ccd`;
+- **Contact listening**: Bullet is only asked to collect manifolds when a `ContactListener` is registered or `setDebugContactCapture(true)` is enabled;
+- **Structure rebuilding**: `reindex` is still an O(total voxel count) content hash/validation, but `VoxelColliderBuilder.buildCached` reuses immutable `VoxelColliderData` and `CompoundShape` by content fingerprint; when no blocks change, `PhysicsStructure` no longer rebuilds the Bullet shape. Multiple physics bodies of the same prefab share the same collider, mass, and shape data. For frequent small changes, batching them before rebuilding is still recommended;
+- **Queries**: OBB queries are O(n) post-filtering; maintain your own spatial index for large numbers of queries;
+- **Native libraries**: native libraries for all platforms are packed into the jar and extracted to a temporary directory on first load; see [platforms.md](../00-import/platforms.md) for details.

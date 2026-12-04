@@ -1,14 +1,10 @@
-# 结构
+# Structures
 
-真实方块渲染、批量渲染、结构方块实体。
+Real block rendering, batched rendering and structure block entities.
 
-## 本章文档
+## Pages
 
-- [real-structure-rendering.md](real-structure-rendering.md) — 逐方块真实模型渲染与限制。
-- [batched-structure-rendering.md](batched-structure-rendering.md) — 按 16³ section 批量缓存与提交。
-- [structure-block-entities.md](structure-block-entities.md) — 结构内方块实体的复制、动画、编辑与反馈。
-- [structure-block-entity-rendering.md](structure-block-entity-rendering.md) — 结构方块实体渲染路径。
-
----
-
-上一章：[基础](../01-basics/index.md)　|　下一章：[物理](../03-physics/index.md)
+- [Real Structure Rendering](real-structure-rendering.md) — Per-block model rendering and its limits.
+- [Batched Structure Rendering](batched-structure-rendering.md) — 16³ section caches and batched submission.
+- [Structure Block Entities](structure-block-entities.md) — Copying, animating and editing block entities inside structures.
+- [Structure Block-Entity Rendering](structure-block-entity-rendering.md) — Rendering path for structure block entities.
