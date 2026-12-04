@@ -175,7 +175,6 @@ RegionTickService.TickResult result = runtime.tickNow("spawn_edit");
 /world region setattr <name> <key> <value>
 /world region enable <name>
 /world region disable <name>
-/world tick <from> <to> [randomTickSpeed]
 /world set <pos> <block> [silent|no-updates|all-updates]
 /world fill <from> <to> <block> [mode] [options]
 /world clone <from> <to> <target> [options]
@@ -188,6 +187,19 @@ RegionTickService.TickResult result = runtime.tickNow("spawn_edit");
 
 `region create` 接受两个 XZ 列坐标，补全方式与 fill 的坐标参数一致。生成区域**没有 Y 范围**：判定时忽略 Y，区域覆盖整条垂直列。需要显式 Y 范围时使用 `create-exact`。
 
-`tick` 是独立命令，同样接受两个 XZ 列坐标。它会按需自动创建并持久化一个无 Y 范围的 `tick_<west>_<north>_<east>_<south>` 区域，为这次显式 tick 启用 random tick，然后执行区域 tick。可选 `randomTickSpeed` 会覆盖本次执行使用的游戏规则值。
+区域 tick 由独立的 `/regiontick` 命令控制，语义与原生 `/tick` 对齐，但作用域是单个区域：
+
+```text
+/regiontick <region> freeze
+/regiontick <region> unfreeze
+/regiontick <region> rate <rate>
+/regiontick <region> sprint <ticks>
+/regiontick <region> sprint stop
+/regiontick <region> step <ticks>
+/regiontick <region> step stop
+/regiontick <region> query
+```
+
+`rate` 默认 20，并按比例缩放区域 tick 间隔。`sprint` 在指定数量的服务端 tick 内每 tick 执行一次区域 tick。`step` 要求区域已冻结，并在冻结状态下执行指定次数的区域 tick。第一次执行会修改状态的 `/regiontick` 命令时，会为该区域启用自动 random tick。
 
 删除存档会拒绝当前运行中的存档、路径穿越、符号链接和缺少 `level.dat` 的目录。必须提供完整存档名和字面量 `confirm`。

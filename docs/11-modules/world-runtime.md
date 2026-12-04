@@ -175,7 +175,6 @@ RegionTickService.TickResult result = runtime.tickNow("spawn_edit");
 /world region setattr <name> <key> <value>
 /world region enable <name>
 /world region disable <name>
-/world tick <from> <to> [randomTickSpeed]
 /world set <pos> <block> [silent|no-updates|all-updates]
 /world fill <from> <to> <block> [mode] [options]
 /world clone <from> <to> <target> [options]
@@ -188,6 +187,19 @@ RegionTickService.TickResult result = runtime.tickNow("spawn_edit");
 
 `region create` accepts two XZ column positions with fill-style coordinate completion. The resulting region has **no Y range**: Y is ignored for containment and the region covers the whole vertical column. Use `create-exact` when an explicit Y range is required.
 
-`tick` is a separate command. It accepts the same two XZ columns, automatically creates a persisted `tick_<west>_<north>_<east>_<south>` region with no Y range if necessary, enables random ticking for that one explicit pass, and then runs the region tick. The optional `randomTickSpeed` overrides the level game rule for that pass.
+Region ticking is controlled by the standalone `/regiontick` command. Its controls mirror vanilla `/tick` and are scoped to one region:
+
+```text
+/regiontick <region> freeze
+/regiontick <region> unfreeze
+/regiontick <region> rate <rate>
+/regiontick <region> sprint <ticks>
+/regiontick <region> sprint stop
+/regiontick <region> step <ticks>
+/regiontick <region> step stop
+/regiontick <region> query
+```
+
+`rate` defaults to 20 and scales the region pass interval. `sprint` runs one region pass per server tick for the requested count. `step` requires a frozen region and runs the requested number of passes while frozen. The first mutating `/regiontick` call enables automatic random ticking for that region.
 
 Save deletion rejects the running save, path traversal, symlinks and folders without a `level.dat`. The exact save name and the literal `confirm` token are required.
