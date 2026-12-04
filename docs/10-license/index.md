@@ -9,4 +9,4 @@ Crythst 与 Sable / sable-port 的来源边界和逐项审计。
 
 ---
 
-上一章：[进阶与参考](../09-advanced/README.md)　|　下一章：—
+上一章：[进阶与参考](../09-advanced/index.md)　|　下一章：—

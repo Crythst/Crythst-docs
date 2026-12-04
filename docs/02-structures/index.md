@@ -11,4 +11,4 @@
 
 ---
 
-上一章：[基础](../01-basics/README.md)　|　下一章：[物理](../03-physics/README.md)
+上一章：[基础](../01-basics/index.md)　|　下一章：[物理](../03-physics/index.md)

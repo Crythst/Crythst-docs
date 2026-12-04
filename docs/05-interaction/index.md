@@ -11,4 +11,4 @@
 
 ---
 
-上一章：[世界逻辑](../04-world-logic/README.md)　|　下一章：[多人同步与数据](../06-multiplayer-data/README.md)
+上一章：[世界逻辑](../04-world-logic/index.md)　|　下一章：[多人同步与数据](../06-multiplayer-data/index.md)

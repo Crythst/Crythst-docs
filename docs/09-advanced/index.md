@@ -12,4 +12,4 @@
 
 ---
 
-上一章：[传送门](../08-portals/README.md)　|　下一章：[许可证与审计](../10-license/README.md)
+上一章：[传送门](../08-portals/index.md)　|　下一章：[许可证与审计](../10-license/index.md)

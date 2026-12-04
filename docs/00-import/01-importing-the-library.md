@@ -147,15 +147,15 @@ var physics = MinecraftPhysics.get(serverLevel);
 
 按难度顺序：
 
-1. [基础：方块质量、持久化、物理计时](../01-basics/README.md)
-2. [结构：真实渲染、批量渲染、方块实体](../02-structures/README.md)
-3. [物理：地形、浮力、玩家 OBB、实体碰撞](../03-physics/README.md)
-4. [世界逻辑：void level、边界、分裂、寻路](../04-world-logic/README.md)
-5. [交互：选择、轮廓、挖掘/放置](../05-interaction/README.md)
-6. [多人：同步协议与方块实体](../06-multiplayer-data/README.md)
-7. [渲染与纹理：特殊模型、灰度图、运行时纹理](../07-rendering-textures/README.md)
-8. [传送门：沉浸式渲染与无缝复刻路线](../08-portals/README.md)
-9. [进阶：架构、API、Create 兼容](../09-advanced/README.md)
-10. [许可证与来源审计](../10-license/README.md)
+1. [基础：方块质量、持久化、物理计时](../01-basics/index.md)
+2. [结构：真实渲染、批量渲染、方块实体](../02-structures/index.md)
+3. [物理：地形、浮力、玩家 OBB、实体碰撞](../03-physics/index.md)
+4. [世界逻辑：void level、边界、分裂、寻路](../04-world-logic/index.md)
+5. [交互：选择、轮廓、挖掘/放置](../05-interaction/index.md)
+6. [多人：同步协议与方块实体](../06-multiplayer-data/index.md)
+7. [渲染与纹理：特殊模型、灰度图、运行时纹理](../07-rendering-textures/index.md)
+8. [传送门：沉浸式渲染与无缝复刻路线](../08-portals/index.md)
+9. [进阶：架构、API、Create 兼容](../09-advanced/index.md)
+10. [许可证与来源审计](../10-license/index.md)
 
 平台与原生库问题直接看 [平台、原生库与启动器](platforms.md)。

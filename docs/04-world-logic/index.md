@@ -16,4 +16,4 @@
 
 ---
 
-上一章：[物理](../03-physics/README.md)　|　下一章：[交互](../05-interaction/README.md)
+上一章：[物理](../03-physics/index.md)　|　下一章：[交互](../05-interaction/index.md)

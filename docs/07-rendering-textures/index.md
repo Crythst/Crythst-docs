@@ -14,4 +14,4 @@
 
 ---
 
-上一章：[多人同步与数据](../06-multiplayer-data/README.md)　|　下一章：[传送门](../08-portals/README.md)
+上一章：[多人同步与数据](../06-multiplayer-data/index.md)　|　下一章：[传送门](../08-portals/index.md)

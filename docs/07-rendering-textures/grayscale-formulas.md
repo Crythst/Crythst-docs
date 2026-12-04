@@ -203,26 +203,26 @@ values. The comparison sheets contain the same rows for purple and white.
 
 Cyan, `sword` / `chestplate` / `humanoid` masks plus a transfer ramp:
 
-![Cyan comparison sheet](../assets/grayscale/comparison_sheet_cyan.png)
+![Cyan comparison sheet](/assets/grayscale/comparison_sheet_cyan.png)
 
 Purple:
 
-![Purple comparison sheet](../assets/grayscale/comparison_sheet_purple.png)
+![Purple comparison sheet](/assets/grayscale/comparison_sheet_purple.png)
 
 White primary (the top vanilla band becomes pure white):
 
-![White comparison sheet](../assets/grayscale/comparison_sheet_white.png)
+![White comparison sheet](/assets/grayscale/comparison_sheet_white.png)
 
 The transfer curves make the discontinuities easier to see. `LEGACY` has a small
 step near the middle and a large step at the far right; `SMOOTH_RAMP` is a clean
 S-curve; the vanilla rows are flat bands:
 
-![Transfer curves](../assets/grayscale/transfer_curves.png)
+![Transfer curves](/assets/grayscale/transfer_curves.png)
 
 Gamma comparison for the two continuous formulas (cyan-to-white ramp, sRGB vs
 linear-space blending):
 
-![Gamma comparison](../assets/grayscale/gamma_comparison.png)
+![Gamma comparison](/assets/grayscale/gamma_comparison.png)
 
 ## 4. Gamma-aware blending
 

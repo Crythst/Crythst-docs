@@ -10,4 +10,4 @@
 
 ---
 
-上一章：[交互](../05-interaction/README.md)　|　下一章：[渲染与纹理](../07-rendering-textures/README.md)
+上一章：[交互](../05-interaction/index.md)　|　下一章：[渲染与纹理](../07-rendering-textures/index.md)

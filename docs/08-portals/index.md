@@ -11,4 +11,4 @@
 
 ---
 
-上一章：[渲染与纹理](../07-rendering-textures/README.md)　|　下一章：[进阶与参考](../09-advanced/README.md)
+上一章：[渲染与纹理](../07-rendering-textures/index.md)　|　下一章：[进阶与参考](../09-advanced/index.md)

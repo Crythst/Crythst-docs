@@ -10,4 +10,4 @@
 
 ---
 
-上一章：[导入与运行](../00-import/README.md)　|　下一章：[结构](../02-structures/README.md)
+上一章：[导入与运行](../00-import/index.md)　|　下一章：[结构](../02-structures/index.md)

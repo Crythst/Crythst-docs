@@ -14,4 +14,4 @@
 
 ---
 
-上一章：[结构](../02-structures/README.md)　|　下一章：[世界逻辑](../04-world-logic/README.md)
+上一章：[结构](../02-structures/index.md)　|　下一章：[世界逻辑](../04-world-logic/index.md)
