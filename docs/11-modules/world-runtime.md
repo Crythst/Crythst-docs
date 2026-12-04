@@ -175,7 +175,7 @@ RegionTickService.TickResult result = runtime.tickNow("spawn_edit");
 /world region setattr <name> <key> <value>
 /world region enable <name>
 /world region disable <name>
-/world region tick <name> [randomTickSpeed]
+/world tick <from> <to> [randomTickSpeed]
 /world set <pos> <block> [silent|no-updates|all-updates]
 /world fill <from> <to> <block> [mode] [options]
 /world clone <from> <to> <target> [options]
@@ -187,5 +187,7 @@ RegionTickService.TickResult result = runtime.tickNow("spawn_edit");
 ```
 
 `region create` accepts two XZ column positions with fill-style coordinate completion. The resulting region has **no Y range**: Y is ignored for containment and the region covers the whole vertical column. Use `create-exact` when an explicit Y range is required.
+
+`tick` is a separate command. It accepts the same two XZ columns, automatically creates a persisted `tick_<west>_<north>_<east>_<south>` region with no Y range if necessary, enables random ticking for that one explicit pass, and then runs the region tick. The optional `randomTickSpeed` overrides the level game rule for that pass.
 
 Save deletion rejects the running save, path traversal, symlinks and folders without a `level.dat`. The exact save name and the literal `confirm` token are required.
