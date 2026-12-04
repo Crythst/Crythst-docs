@@ -200,6 +200,6 @@ RegionTickService.TickResult result = runtime.tickNow("spawn_edit");
 /regiontick <region> query
 ```
 
-`freeze` 会阻止区域内的原版 random chunk tick、scheduled block/fluid tick、block entity ticker 和非玩家实体 tick；玩家不会被冻结。`rate` 默认 20，并按比例缩放区域 tick 间隔。`sprint` 在指定数量的服务端 tick 内每 tick 执行一次区域 tick。`step` 要求区域已冻结，并在冻结状态下执行指定次数的区域 tick。第一次执行会修改状态的 `/regiontick` 命令时，会为该区域启用自动 random tick。
+`freeze` 会阻止区域内的原版 random chunk tick、scheduled block/fluid tick、block entity ticker 和非玩家实体 tick；玩家不会被冻结。`rate` 默认 20，并按比例缩放区域 tick 间隔。`sprint` 在指定数量的服务端 tick 内每 tick 执行一次区域 tick。`step` 要求区域已冻结，每次 step 会推进一个完整的原版 level tick，包括该区域的 scheduled block/fluid tick、block entity 和非玩家实体。第一次执行会修改状态的 `/regiontick` 命令时，会为该区域启用自动 random tick。
 
 删除存档会拒绝当前运行中的存档、路径穿越、符号链接和缺少 `level.dat` 的目录。必须提供完整存档名和字面量 `confirm`。
