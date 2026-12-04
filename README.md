@@ -1,5 +1,7 @@
 # Crythst 文档
 
+> 在线阅读：<https://crythst.github.io/Crythst-docs/>
+>
 > 对应 Crythst `0.1.0` / Fabric `26.3`。文档按“从导入到复杂系统”的顺序组织。
 
 本仓库只放文档和文档图片；代码、构建和测试在 [Crythst-lib](https://github.com/Crythst/Crythst-lib)。
