@@ -2,18 +2,14 @@ import { defineConfig } from 'vitepress'
 import { categories } from '../../scripts/docs-manifest.mjs'
 
 function sidebar(localePrefix) {
-  const result = {}
-  for (const category of categories) {
-    result[`${localePrefix}/${category.dir}/`] = [{
-      text: localePrefix ? category.zh : category.en,
-      collapsed: false,
-      items: category.files.map((file) => ({
-        text: localePrefix ? file.zh : file.en,
-        link: `${localePrefix}/${category.dir}/${file.file.replace(/\.md$/, '')}`
-      }))
-    }]
-  }
-  return result
+  return categories.map((category) => ({
+    text: localePrefix ? category.zh : category.en,
+    collapsed: false,
+    items: category.files.map((file) => ({
+      text: localePrefix ? file.zh : file.en,
+      link: `${localePrefix}/${category.dir}/${file.file.replace(/\.md$/, '')}`
+    }))
+  }))
 }
 
 const enNav = [
@@ -50,7 +46,7 @@ const zhThemeConfig = {
   siteTitle: 'Crythst 文档',
   nav: zhNav,
   sidebar: sidebar('/zh_cn'),
-  outline: { level: [2, 3], label: '本页目录' },
+  outline: false,
   docFooter: { prev: '上一页', next: '下一页' },
   lastUpdated: { text: '最后更新' },
   editLink: {
@@ -85,6 +81,10 @@ export default defineConfig({
     ['meta', { property: 'og:site_name', content: 'Crythst Docs' }]
   ],
   markdown: { lineNumbers: true },
+  transformPageData(pageData) {
+    pageData.frontmatter.aside = false
+    pageData.frontmatter.outline = false
+  },
   locales: {
     root: {
       label: 'English',
@@ -105,7 +105,7 @@ export default defineConfig({
     siteTitle: 'Crythst Docs',
     nav: enNav,
     sidebar: sidebar(''),
-    outline: { level: [2, 3], label: 'On this page' },
+    outline: false,
     search: {
       provider: 'local',
       options: {
