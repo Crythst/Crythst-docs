@@ -337,8 +337,9 @@ Cross-dimension crossings are not predicted on the client (the client cannot swi
 
 #### Smooth camera orientation through the portal
 
-`PortalViewTransition` captures the camera orientation that was actually rendered on the previous frame and slerps toward the post-teleport target
-over 220 ms with a smoothstep curve. The quaternion path is chosen along the shortest arc (the target is sign-flipped when the dot product is negative),
+`PortalViewTransition` captures the camera orientation that was actually rendered on the previous frame, maps it through the portal transform into the
+destination frame, and then slerps toward the post-teleport target over 220 ms with a smoothstep curve. This keeps the blend relative to the portal instead
+of rotating across the entry world. The quaternion path is chosen along the shortest arc (the target is sign-flipped when the dot product is negative),
 so crossing the quaternion double cover cannot spin the camera almost a full turn. It runs after `CameraGravityMixin` has composed the gravity frame, so it also covers an abrupt change of the
 gravity **up** direction (a different destination dimension, or a portal plane whose local up differs from world up). Position remains continuous —
 only the view direction is blended. The transition starts from the local same-dimension prediction, the server acknowledgement, and the
