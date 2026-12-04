@@ -1,0 +1,184 @@
+# World Runtime
+
+The world runtime module provides persistent regions, bounded block operations, region tick scheduling and a pluggable block-write backend.
+
+Enable it with:
+
+```java
+CrythstModules.enable(CrythstModule.WORLD_RUNTIME);
+```
+
+## Region bounds use WN-ES on the XZ plane
+
+`RegionBounds` stores horizontal ranges as West/North to East/South:
+
+```text
+north = -Z
+west  = -X          east = +X
+south = +Z
+```
+
+```java
+RegionBounds bounds = new RegionBounds(
+        west, north, east, south, minY, maxY);
+```
+
+The constructor canonicalizes the corners, so `west <= east` and `north <= south` always hold. Vertical limits stay separate as `minY` and `maxY`.
+
+Useful methods:
+
+```java
+RegionBounds.fromCorners(x1, z1, x2, z2, minY, maxY)
+RegionBounds.fromCorners(firstBlockPos, secondBlockPos)
+bounds.contains(x, y, z)
+bounds.intersects(other)
+bounds.intersection(other)
+bounds.expand(amount)
+bounds.chunkMinX(); bounds.chunkMaxX();
+bounds.chunkMinZ(); bounds.chunkMaxZ();
+bounds.toAabb()
+```
+
+## Runtime facade
+
+```java
+WorldRuntime runtime = WorldRuntime.get(serverLevel);
+
+WorldRegion region = runtime.create(
+        "spawn_edit",
+        new RegionBounds(-32, -32, 31, 31, -64, 128));
+
+List<WorldRegion> regions = runtime.regions();
+Optional<WorldRegion> one = runtime.region("spawn_edit");
+```
+
+`WorldRegion` contains a name, dimension, bounds, enabled flag, string attributes and tick settings. Region data is stored in the level's `SavedData` and survives restarts.
+
+## Block edits
+
+`WorldEditOptions` controls neighbor updates, client updates, particles, sounds, drops, block-entity data, keep-existing behavior and air replacement.
+
+```java
+WorldEditor editor = runtime.editor(WorldEditOptions.silent());
+
+editor.set(new BlockPos(0, 64, 0), Blocks.STONE.defaultBlockState());
+editor.fill(bounds, Blocks.GLASS.defaultBlockState(), FillMode.HOLLOW);
+editor.clear(bounds);
+RegionSnapshot snapshot = editor.copy(bounds);
+editor.paste(snapshot, targetMin);
+editor.clone(bounds, targetMin);
+```
+
+Presets:
+
+| Preset | Behavior |
+| --- | --- |
+| `WorldEditOptions.defaults()` | no neighbor updates, clients stay in sync |
+| `WorldEditOptions.noUpdates()` | same as defaults |
+| `WorldEditOptions.silent()` | no neighbor updates and no client updates |
+| `WorldEditOptions.allUpdates()` | full vanilla-style updates and feedback |
+
+Limits:
+
+```java
+options.withMaxBlocks(1_000_000)
+options.withChunkBatch(256)
+```
+
+`WorldEditResult` reports changed, visited, skipped and failed blocks, elapsed time and whether a limit was reached.
+
+## Native block-write backend
+
+World operations never call `ServerLevel#setBlock` outside the fallback backend. Every batch goes through `WorldEditBackend`.
+
+```java
+public interface WorldEditBackend {
+    String id();
+    boolean available();
+    WorldEditResult apply(ServerLevel level,
+                          List<BlockChange> changes,
+                          WorldEditOptions options);
+    default String description();
+}
+```
+
+A native module can implement this interface and make the world runtime use it:
+
+```java
+WorldEditBackends.installBackend(new BoostWorldEditBackend());
+```
+
+Or it can provide a service:
+
+```text
+META-INF/services/io.mikaple.crythst.api.world.WorldEditBackendProvider
+```
+
+```java
+public final class BoostProvider implements WorldEditBackendProvider {
+    @Override
+    public WorldEditBackend createBackend() {
+        return new BoostWorldEditBackend();
+    }
+
+    @Override
+    public int priority() {
+        return 100;
+    }
+}
+```
+
+Crythst never references a concrete native module class. If no backend is available, `VanillaWorldEditBackend` is used.
+
+Backend rules:
+
+- server thread only
+- respect every `WorldEditOptions` flag
+- preserve block-entity NBT only when requested
+- never drop items or play feedback unless enabled
+- return accurate changed/visited/skipped/failed counts
+
+## Region ticking
+
+Region ticking is opt-in. `RegionTickSettings` contains:
+
+```java
+intervalTicks
+autoTick
+randomTicks
+blockTicks
+fluidTicks
+blockEntityTicks
+maxChunksPerTick
+```
+
+The current implementation runs bounded random-tick passes on loaded chunks that intersect the region. Vanilla continues to own scheduled block ticks, fluid ticks and block-entity tickers globally. Explicit ticks are available through the runtime and command.
+
+```java
+RegionTickService.TickResult result = runtime.tickNow("spawn_edit");
+```
+
+## Commands
+
+`/world` and `/crythstworld` are available when the module is enabled.
+
+```text
+/world region create <name> <west> <north> <east> <south> <minY> <maxY>
+/world region list
+/world region info <name>
+/world region remove <name>
+/world region setattr <name> <key> <value>
+/world region enable <name>
+/world region disable <name>
+/world region tick <name> [randomTickSpeed]
+/world set <pos> <block> [silent|no-updates|all-updates]
+/world fill <from> <to> <block> [mode] [options]
+/world clone <from> <to> <target> [options]
+/world clear <from> <to> [options]
+/world backend
+/world status
+/world saves list
+/world saves delete <name> confirm
+```
+
+Save deletion rejects the running save, path traversal, symlinks and folders without a `level.dat`. The exact save name and the literal `confirm` token are required.

@@ -1,0 +1,184 @@
+# 世界运行时
+
+世界运行时模块提供持久化区域、有界限的方块操作、区域 tick 调度和可插拔的方块写入后端。
+
+启用方式：
+
+```java
+CrythstModules.enable(CrythstModule.WORLD_RUNTIME);
+```
+
+## 区域范围使用 XZ 平面的 WN-ES
+
+`RegionBounds` 用 West/North 到 East/South 存储水平范围：
+
+```text
+north = -Z
+west  = -X          east = +X
+south = +Z
+```
+
+```java
+RegionBounds bounds = new RegionBounds(
+        west, north, east, south, minY, maxY);
+```
+
+构造器会自动规范化，保证 `west <= east`、`north <= south`。Y 轴仍由 `minY`、`maxY` 单独表示。
+
+常用方法：
+
+```java
+RegionBounds.fromCorners(x1, z1, x2, z2, minY, maxY)
+RegionBounds.fromCorners(firstBlockPos, secondBlockPos)
+bounds.contains(x, y, z)
+bounds.intersects(other)
+bounds.intersection(other)
+bounds.expand(amount)
+bounds.chunkMinX(); bounds.chunkMaxX();
+bounds.chunkMinZ(); bounds.chunkMaxZ();
+bounds.toAabb()
+```
+
+## 运行时入口
+
+```java
+WorldRuntime runtime = WorldRuntime.get(serverLevel);
+
+WorldRegion region = runtime.create(
+        "spawn_edit",
+        new RegionBounds(-32, -32, 31, 31, -64, 128));
+
+List<WorldRegion> regions = runtime.regions();
+Optional<WorldRegion> one = runtime.region("spawn_edit");
+```
+
+`WorldRegion` 包含名称、维度、范围、启用状态、字符串属性和 tick 设置。区域数据保存在该 level 的 `SavedData` 中，重启后仍然存在。
+
+## 方块编辑
+
+`WorldEditOptions` 控制邻居更新、客户端更新、粒子、声音、掉落、方块实体数据、保留已有方块和空气替换。
+
+```java
+WorldEditor editor = runtime.editor(WorldEditOptions.silent());
+
+editor.set(new BlockPos(0, 64, 0), Blocks.STONE.defaultBlockState());
+editor.fill(bounds, Blocks.GLASS.defaultBlockState(), FillMode.HOLLOW);
+editor.clear(bounds);
+RegionSnapshot snapshot = editor.copy(bounds);
+editor.paste(snapshot, targetMin);
+editor.clone(bounds, targetMin);
+```
+
+预设：
+
+| 预设 | 行为 |
+| --- | --- |
+| `WorldEditOptions.defaults()` | 不触发邻居更新，保持客户端同步 |
+| `WorldEditOptions.noUpdates()` | 与默认相同 |
+| `WorldEditOptions.silent()` | 不触发邻居更新，也不同步客户端 |
+| `WorldEditOptions.allUpdates()` | 原版式完整更新和反馈 |
+
+限制：
+
+```java
+options.withMaxBlocks(1_000_000)
+options.withChunkBatch(256)
+```
+
+`WorldEditResult` 返回 changed、visited、skipped、failed、耗时以及是否触发限制。
+
+## 原生方块写入后端
+
+除了 fallback 后端，世界操作不会直接调用 `ServerLevel#setBlock`。所有批次都经过 `WorldEditBackend`。
+
+```java
+public interface WorldEditBackend {
+    String id();
+    boolean available();
+    WorldEditResult apply(ServerLevel level,
+                          List<BlockChange> changes,
+                          WorldEditOptions options);
+    default String description();
+}
+```
+
+原生模块实现该接口并注册：
+
+```java
+WorldEditBackends.installBackend(new BoostWorldEditBackend());
+```
+
+也可以通过 service 文件注册：
+
+```text
+META-INF/services/io.mikaple.crythst.api.world.WorldEditBackendProvider
+```
+
+```java
+public final class BoostProvider implements WorldEditBackendProvider {
+    @Override
+    public WorldEditBackend createBackend() {
+        return new BoostWorldEditBackend();
+    }
+
+    @Override
+    public int priority() {
+        return 100;
+    }
+}
+```
+
+Crythst 不引用任何具体原生模块类。没有可用后端时会使用 `VanillaWorldEditBackend`。
+
+后端必须遵守：
+
+- 只在服务端线程执行
+- 遵守全部 `WorldEditOptions` 开关
+- 只在要求时写入方块实体 NBT
+- 未开启时不得掉落物品或播放反馈
+- 返回准确的 changed/visited/skipped/failed 统计
+
+## 区域 tick
+
+区域 tick 默认不启用。`RegionTickSettings` 包含：
+
+```java
+intervalTicks
+autoTick
+randomTicks
+blockTicks
+fluidTicks
+blockEntityTicks
+maxChunksPerTick
+```
+
+当前版本只执行有界限的 random tick，作用于与区域相交且已加载的 chunk。原版仍负责全局 scheduled block tick、fluid tick 和 block entity ticker。显式 tick 可通过 API 和命令执行。
+
+```java
+RegionTickService.TickResult result = runtime.tickNow("spawn_edit");
+```
+
+## 命令
+
+模块启用后可使用 `/world` 和 `/crythstworld`。
+
+```text
+/world region create <name> <west> <north> <east> <south> <minY> <maxY>
+/world region list
+/world region info <name>
+/world region remove <name>
+/world region setattr <name> <key> <value>
+/world region enable <name>
+/world region disable <name>
+/world region tick <name> [randomTickSpeed]
+/world set <pos> <block> [silent|no-updates|all-updates]
+/world fill <from> <to> <block> [mode] [options]
+/world clone <from> <to> <target> [options]
+/world clear <from> <to> [options]
+/world backend
+/world status
+/world saves list
+/world saves delete <name> confirm
+```
+
+删除存档会拒绝当前运行中的存档、路径穿越、符号链接和缺少 `level.dat` 的目录。必须提供完整存档名和字面量 `confirm`。

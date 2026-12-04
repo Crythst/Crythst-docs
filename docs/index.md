@@ -46,7 +46,8 @@ features:
 | 8 | [Rendering & Textures](/07-rendering-textures/) | Special block/item rendering, grayscale, runtime textures. |
 | 9 | [Portals](/08-portals/) | Immersive portals and the same-FBO render path. |
 | 10 | [Advanced & Reference](/09-advanced/) | Architecture, public API, cookbook, Create compatibility. |
-| 11 | [License & Audit](/10-license/) | Crythst vs. Sable / sable-port source boundaries. |
+| 11 | [Modules & Runtime](/11-modules/) | Optional modules, world runtime, blueprints, permissions, player events. |
+| 12 | [License & Audit](/10-license/) | Crythst vs. Sable / sable-port source boundaries. |
 
 ## How to read these docs
 

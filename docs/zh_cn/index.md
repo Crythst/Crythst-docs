@@ -46,7 +46,8 @@ features:
 | 8 | [渲染与纹理](/zh_cn/07-rendering-textures/) | 特殊方块/物品渲染、灰度图、运行时纹理。 |
 | 9 | [传送门](/zh_cn/08-portals/) | 沉浸式传送门与同 FBO 渲染路径。 |
 | 10 | [进阶与参考](/zh_cn/09-advanced/) | 架构、公开 API、API 配方、Create 兼容。 |
-| 11 | [许可证与审计](/zh_cn/10-license/) | Crythst 与 Sable / sable-port 的来源边界。 |
+| 11 | [模块与运行时](/zh_cn/11-modules/) | 可选模块、世界运行时、蓝图、权限、玩家事件。 |
+| 12 | [许可证与审计](/zh_cn/10-license/) | Crythst 与 Sable / sable-port 的来源边界。 |
 
 ## 这套文档怎么读
 

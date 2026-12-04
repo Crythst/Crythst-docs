@@ -63,6 +63,13 @@ export const categories = [
     { file: 'structure-level-view-design.md', en: 'StructureLevelView Design', zh: 'StructureLevelView 设计' },
     { file: 'create-compatibility.md', en: 'Create Compatibility', zh: 'Create 兼容' },
   ] },
+  { dir: '11-modules', en: 'Modules & Runtime', zh: '模块与运行时', files: [
+    { file: 'optional-modules.md', en: 'Optional Modules', zh: '可选模块' },
+    { file: 'world-runtime.md', en: 'World Runtime', zh: '世界运行时' },
+    { file: 'blueprints.md', en: 'Blueprints & Schematics', zh: '蓝图与投影' },
+    { file: 'permissions.md', en: 'Permissions', zh: '权限' },
+    { file: 'player-events.md', en: 'Player Events', zh: '玩家事件' },
+  ] },
   { dir: '10-license', en: 'License & Audit', zh: '许可证与审计', files: [
     { file: 'license-audit-2026-11-22.md', en: 'Source Audit', zh: '来源审计' },
   ] },

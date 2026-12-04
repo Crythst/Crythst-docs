@@ -70,7 +70,7 @@ const zhThemeConfig = {
 
 export default defineConfig({
   title: 'Crythst Docs',
-  description: 'Crythst physics structure library: import, structures, physics, world logic, multiplayer, rendering and portals.',
+  description: 'Crythst physics structure library: import, structures, physics, world runtime, blueprints, permissions, events, multiplayer, rendering and portals.',
   base: '/Crythst-docs/',
   cleanUrls: true,
   lastUpdated: true,
@@ -96,7 +96,7 @@ export default defineConfig({
       label: '简体中文',
       lang: 'zh-CN',
       title: 'Crythst 文档',
-      description: 'Crythst 物理结构库：导入、结构、物理、世界逻辑、多人同步、渲染与传送门。',
+      description: 'Crythst 物理结构库：导入、结构、物理、世界运行时、蓝图、权限、事件、多人同步、渲染与传送门。',
       themeConfig: zhThemeConfig
     }
   },
