@@ -1,133 +1,127 @@
-# Create compatibility (soft coupling)
+# Create 兼容（软耦合）
 
-This document describes Crythst's optional Create integration: detection of
-Create contraption entities and a small anchor bridge that keeps them on a
-physics structure. The implementation lives in
-`io.mikaple.crythst.integration.create` and has **no compile-time dependency on
-Create**. Crythst still builds, tests and runs when Create is not installed.
+本文档描述 Crythst 可选的 Create 集成：检测 Create 的 contraption 实体，以及一个将它们固定在物理结构上的小型锚点桥接。实现位于
+`io.mikaple.crythst.integration.create`，并且**不依赖 Create 进行编译**。即使未安装 Create，Crythst 仍可构建、测试和运行。
 
-Reference build: **Create-Fly 26.3 / 6.0.9-1** (`com.zurrtum.create`). Upstream
-Create's `com.simibubi.create` package names are also accepted.
+参考构建：**Create-Fly 26.3 / 6.0.9-1**（`com.zurrtum.create`）。上游 Create 的 `com.simibubi.create` 包名同样受支持。
 
-## Files
+## 文件
 
-| File | Purpose |
+| 文件 | 用途 |
 | --- | --- |
-| `CreateCompat` | Class-name detection, cached public-API reflection, `shouldStayOnStructure`, optional `register()` |
-| `CreateReflection` | Package-private cached `Method` lookup; public methods only |
-| `CreateStructureBridge` | Per-entity attachment registry, local↔world transform, server tick, passenger carry |
-| `StructureAttachmentTarget` | Interface for the entity riding manager (works without the registry) |
-| `StructureAttachment` | Immutable `UUID + PhysicsStructure + local Transform3d` record |
-| `09-advanced/create-compatibility.md` | This document |
+| `CreateCompat` | 类名检测、带缓存的公共 API 反射、`shouldStayOnStructure`、可选的 `register()` |
+| `CreateReflection` | 包级私有的带缓存 `Method` 查找；仅限公共方法 |
+| `CreateStructureBridge` | 按实体维护的挂接注册表、局部↔世界变换、服务端 tick、乘客携带 |
+| `StructureAttachmentTarget` | 供实体骑乘管理器使用的接口（无需注册表即可工作） |
+| `StructureAttachment` | 不可变的 `UUID + PhysicsStructure + local Transform3d` record |
+| `09-advanced/create-compatibility.md` | 本文档 |
 
-Tests:
+测试：
 
 - `src/test/java/io/mikaple/crythst/integration/create/CreateCompatTest.java`
 - `src/test/java/io/mikaple/crythst/integration/create/CreateStructureBridgeTest.java`
 
-## Design rule: soft detection only
+## 设计规则：仅做软检测
 
-Nothing in this package imports `com.zurrtum.create.*` or
-`com.simibubi.create.*`. Detection uses:
+本包内没有任何代码导入 `com.zurrtum.create.*` 或
+`com.simibubi.create.*`。检测使用：
 
 ```java
 Class.forName(name, /*initialize=*/ false, loader);
 ```
 
-and API calls use `Class#getMethod` plus `Method#invoke`. Only **public**
-methods are reachable; `setAccessible(true)` is never used. Every reflective
-failure returns `empty`/`false` instead of throwing.
+API 调用则使用 `Class#getMethod` 加 `Method#invoke`。只有**公共**
+方法可达；从不使用 `setAccessible(true)`。任何反射失败都返回 `empty`/`false`，而不是抛出异常。
 
-Detected/known names:
+检测到/已知的名称：
 
-- `com.zurrtum.create.Create` (marker)
-- `com.simibubi.create.Create` (marker)
+- `com.zurrtum.create.Create`（标记）
+- `com.simibubi.create.Create`（标记）
 - `com.{zurrtum,simibubi}.create.content.contraptions.AbstractContraptionEntity`
 - `com.{zurrtum,simibubi}.create.content.contraptions.ContraptionEntity`
-  (older/alternate base name; Create-Fly 6.0.x uses the `Abstract…` name)
+  （较旧/替代的基类名；Create-Fly 6.0.x 使用 `Abstract…` 名称）
 
-Known subclasses are covered by `Class#isInstance` once a base resolves:
-`ControlledContraptionEntity`, `OrientedContraptionEntity`,
-`GantryContraptionEntity`, `CarriageContraptionEntity`, and add-on subclasses.
-For the class-name-only path, any Create-package class whose simple name ends in
-`ContraptionEntity` is accepted.
+一旦某个基类解析成功，已知子类便由 `Class#isInstance` 覆盖：
+`ControlledContraptionEntity`、`OrientedContraptionEntity`、
+`GantryContraptionEntity`、`CarriageContraptionEntity` 以及附加组件子类。
+对于仅按类名判断的路径，任何位于 Create 包中且简单名以
+`ContraptionEntity` 结尾的类都会被接受。
 
-### Limits of the soft check
+### 软检测的局限
 
-- A future Create that renames the package or base class is treated as "not
-  installed". The layer then stays dormant; nothing crashes. Check the startup
-  log for `detected base classes`.
-- Obfuscated, shaded or relocated Create builds are not detected.
-- Detection answers "is this class present", not "is this API version
-  compatible". Renamed methods degrade to empty/false per call.
-- `isLoaded()` caches the first result for the process. This matches Fabric's
-  immutable mod-loading lifecycle.
-- No Create types are mentioned in `fabric.mod.json`; the integration cannot
-  force Create to load.
+- 未来的 Create 若重命名了包或基类，将被视为“未安装”。该层随后保持
+  休眠；不会崩溃。请检查启动日志中的 `detected base classes`。
+- 经过混淆、遮蔽（shaded）或重定位的 Create 构建无法被检测到。
+- 检测回答的是“该类是否存在”，而非“该 API 版本是否
+  兼容”。被重命名的方法会按调用逐次降级为空/false。
+- `isLoaded()` 会在进程内缓存首次结果。这与 Fabric
+  不可变的模组加载生命周期一致。
+- `fabric.mod.json` 中未提及任何 Create 类型；该集成无法
+  强制 Create 加载。
 
-## What Create exposes (Create-Fly 26.3 / 6.0.9-1)
+## Create 暴露的内容（Create-Fly 26.3 / 6.0.9-1）
 
-Read from `~/IdeaProjects/Create-Fly`; only public members are used.
+读取自 `~/IdeaProjects/Create-Fly`；仅使用公共成员。
 
-### `AbstractContraptionEntity` (base class)
+### `AbstractContraptionEntity`（基类）
 
 - `Vec3 getAnchorVec()`, `Vec3 getPrevAnchorVec()`
 - `Vec3 toGlobalVector(Vec3, float)`, `toGlobalVector(Vec3, float, boolean)`
 - `Vec3 toLocalVector(Vec3, float)`, `toLocalVector(Vec3, float, boolean)`
 - `abstract Vec3 applyRotation(Vec3, float)` / `reverseRotation`
-- `void setPos(double,double,double)` override: also moves the contraption
-  bounding box (`setBoundingBox(contraption.bounds.move(anchor))`)
+- `void setPos(double,double,double)` 覆写：同时移动 contraption 的
+  包围盒（`setBoundingBox(contraption.bounds.move(anchor))`）
 - `void move(double,double,double)`
 - `Optional<UUID> getControllingPlayer()`,
   `void setControllingPlayer(@Nullable LivingEntity)`
-- `void setDeltaMovement(Vec3)` is a **no-op**; movement must go through
-  `setPos` / `move` / `setContraptionMotion`
+- `void setDeltaMovement(Vec3)` 是**空操作**；移动必须通过
+  `setPos` / `move` / `setContraptionMotion` 进行
 - `Contraption getContraption()`, `isStalled()`, `handleStallInformation(...)`,
   `disassemble()`
-- passengers: `getPassengers()`, `addSittingPassenger`, `removePassenger`,
+- 乘客：`getPassengers()`, `addSittingPassenger`, `removePassenger`,
   `positionRider`, `getDismountLocationForPassenger`, `canAddPassenger`
-- tick: `tick()` → `contraption.tickStorage(this)`, `tickContraption()`,
-  `tickActors()`; this is where block actors and mounted storage advance
+- tick：`tick()` → `contraption.tickStorage(this)`、`tickContraption()`、
+  `tickActors()`；方块 actor 与已挂载存储正是在这里推进
 
-`getAnchorVec()` is `position()` for the base class, but
-`OrientedContraptionEntity` subtracts `(0.5, 0, 0.5)`. The bridge therefore
-stores and writes **`Entity.position()` space**, not anchor-vector space, so no
-offset drift accumulates.
+对基类而言 `getAnchorVec()` 就是 `position()`，但
+`OrientedContraptionEntity` 会减去 `(0.5, 0, 0.5)`。因此桥接
+存储并写入**`Entity.position()` 空间**，而非锚点向量空间，从而不会
+累积偏移漂移。
 
-### Subclasses
+### 子类
 
-- `ControlledContraptionEntity` (bearing/piston): position and angle are driven
-  by its `IControlContraption` block entity each tick. It discards itself when
-  the controller disappears; its `setPos` only reacts on the client.
-- `OrientedContraptionEntity` (minecart/coupling): yaw/pitch and position come
-  from the vehicle/coupling; `getAnchorVec()` is offset by half a block.
-- `GantryContraptionEntity`: `tickContraption()` calls `move()` and
-  `disassemble()` when the gantry shaft/controller is gone.
-- `CarriageContraptionEntity extends OrientedContraptionEntity` (trains).
+- `ControlledContraptionEntity`（轴承/活塞）：位置和角度每个 tick 由其
+  `IControlContraption` 方块实体驱动。控制器消失时它会自行丢弃；
+  其 `setPos` 仅在客户端生效。
+- `OrientedContraptionEntity`（矿车/连接器）：yaw/pitch 与位置来自
+  载具/连接器；`getAnchorVec()` 偏移半个方块。
+- `GantryContraptionEntity`：当龙门轴/控制器不存在时，`tickContraption()` 会调用 `move()` 和
+  `disassemble()`。
+- `CarriageContraptionEntity extends OrientedContraptionEntity`（列车）。
 
-### No `ContraptionEntity` class in 6.0.x
+### 6.0.x 中没有 `ContraptionEntity` 类
 
-The abstract base is `AbstractContraptionEntity`; there is no concrete
-`ContraptionEntity`. Both names are still probed so the layer works across
-Create branches.
+抽象基类是 `AbstractContraptionEntity`；并不存在具体的
+`ContraptionEntity`。两个名称仍会被探测，以便该层跨
+Create 分支工作。
 
-## Crythst side
+## Crythst 侧
 
-`PhysicsStructure.pose()` maps structure-local metres to world space
-(including the centre-of-mass offset). `PhysicsStructure.velocityAt(point)`
-gives the body velocity at a world point. The bridge composes:
+`PhysicsStructure.pose()` 将结构局部米映射到世界空间
+（包括质心偏移）。`PhysicsStructure.velocityAt(point)`
+给出世界点处的物理体速度。桥接按如下组合：
 
 ```
 worldAnchor = structure.pose() * localAnchor
 localAnchor = structure.pose()⁻¹ * worldAnchor
 ```
 
-`Transform3d.compose(other)` means `this * other`, so
-`structure.pose().compose(local)` is the correct order.
+`Transform3d.compose(other)` 表示 `this * other`，因此
+`structure.pose().compose(local)` 是正确的顺序。
 
 ## API
 
-### Detection
+### 检测
 
 ```java
 CreateCompat.isLoaded();                    // Create present in this process?
@@ -139,7 +133,7 @@ CreateCompat.isContraptionClassName(name);
 CreateCompat.detectedContraptionBaseClasses();
 ```
 
-### Reflective Create access (never throws)
+### 反射式 Create 访问（从不抛出）
 
 ```java
 CreateCompat.anchorPosition(entity);                 // getAnchorVec()
@@ -150,10 +144,10 @@ CreateCompat.controllingPlayer(entity);              // Optional<UUID>
 CreateCompat.setControllingPlayer(entity, player);   // true if invoked
 ```
 
-`Entity#setPos` is called directly; no reflection is needed because Create
-overrides the vanilla public method.
+`Entity#setPos` 被直接调用；因为 Create
+覆写了原版公共方法，所以无需反射。
 
-### Attach / anchor
+### 挂接 / 锚定
 
 ```java
 // Capture current entity position into structure-local space.
@@ -175,19 +169,19 @@ CreateStructureBridge.prune(serverLevel);       // drops removed entities / clos
 CreateStructureBridge.clear();
 ```
 
-When the ticker is installed, the bridge also subscribes to
-`ServerLevelEvents.UNLOAD` (detaches that level) and
-`ServerLifecycleEvents.SERVER_STOPPED` (clears everything). Callers that drive
-`tickAll` manually own this cleanup.
+安装 ticker 后，桥接还会订阅
+`ServerLevelEvents.UNLOAD`（解除该 level 的挂接）和
+`ServerLifecycleEvents.SERVER_STOPPED`（清空一切）。手动驱动
+`tickAll` 的调用方需自行负责清理。
 
-`attach` fails (returns empty) for a removed entity or closed structure. The
-registry keys entities by identity (`ConcurrentHashMap<Entity, …>`); values
-contain no entity reference, so the record itself cannot keep an unloaded entity
-alive.
+对于已移除的实体或已关闭的结构，`attach` 会失败（返回 empty）。
+注册表按身份（identity）为实体作键（`ConcurrentHashMap<Entity, …>`）；值中
+不包含实体引用，因此 record 本身无法让已卸载的实体保持
+存活。
 
-### Caller-owned targets (recommended for the riding manager)
+### 调用方持有的 target（推荐用于骑乘管理器）
 
-The riding manager can avoid the registry entirely:
+骑乘管理器可以完全避开注册表：
 
 ```java
 StructureAttachmentTarget target = new StructureAttachmentTarget() {
@@ -198,51 +192,50 @@ CreateStructureBridge.apply(rider, target);          // writes position + passen
 CreateStructureBridge.apply(rider, target, false);   // applyYaw = false
 ```
 
-`StructureAttachmentTarget` also provides `structureId()`, `worldTransform()`,
-`worldVelocity()` and `onPoseApplied(worldTransform)`.
+`StructureAttachmentTarget` 还提供 `structureId()`、`worldTransform()`、
+`worldVelocity()` 和 `onPoseApplied(worldTransform)`。
 
-## Exact integration points for the entity-riding manager
+## 实体骑乘管理器的确切集成点
 
-The current riding manager
-(`io.mikaple.crythst.integration.minecraft.entity.riding.EntityStructureRidingManager`)
-already owns a hard-lock binding (`bind` / `unbind`, `localPoint` + `localYaw`)
-and allowlists
+当前的骑乘管理器
+（`io.mikaple.crythst.integration.minecraft.entity.riding.EntityStructureRidingManager`）
+已经拥有硬锁定绑定（`bind` / `unbind`、`localPoint` + `localYaw`），
+并默认将
 `com.{zurrtum,simibubi}.create.content.contraptions.AbstractContraptionEntity`
-by default. Choose **one** owner per entity so the two systems do not write
-different poses/yaw in the same tick:
+加入允许列表。每个实体只选择**一个**归属方，以免两个系统在同一 tick 中写入
+不同的姿态/yaw：
 
-- If the riding manager binds the contraption, use
-  `EntityStructureRidingManager.bind(contraption, structure, localPoint)` and
-  skip `CreateStructureBridge.attach` for that entity. Use
-  `CreateCompat.shouldStayOnStructure` to extend eligibility to passengers and
-  to prevent the collision pass from pushing the contraption.
-- If Create-specific behaviour is needed (reflection anchor helpers,
-  `StructureAttachmentTarget`, passenger delta carry, `onPoseApplied`), use
-  `CreateStructureBridge`. Do not also register the same entity in the riding
-  manager.
+- 若由骑乘管理器绑定 contraption，则使用
+  `EntityStructureRidingManager.bind(contraption, structure, localPoint)`，并对该实体
+  跳过 `CreateStructureBridge.attach`。使用
+  `CreateCompat.shouldStayOnStructure` 将适用性扩展到乘客，
+  并防止碰撞处理将 contraption 推开。
+- 若需要 Create 特有的行为（反射锚点辅助方法、
+  `StructureAttachmentTarget`、乘客增量携带、`onPoseApplied`），则使用
+  `CreateStructureBridge`。不要同时在骑乘管理器中注册同一实体。
 
-The manager's automatic probe skips `entity.isPassenger()`, so an Oriented
-contraption riding a minecart is not picked up automatically; the Create layer's
-`shouldStayOnStructure` and explicit bind cover that case.
+管理器的自动探测会跳过 `entity.isPassenger()`，因此骑在矿车上的 Oriented
+contraption 不会被自动纳入；Create 层的
+`shouldStayOnStructure` 和显式绑定可覆盖该情形。
 
-1. **Eligibility.** Treat `CreateCompat.shouldStayOnStructure(entity)` as
-   "must stay on a structure". This is true for the contraption entity itself
-   and for anything whose vehicle chain reaches a contraption (seats, players,
-   nested contraptions, minecarts).
+1. **适用性。** 将 `CreateCompat.shouldStayOnStructure(entity)` 视为
+   “必须留在结构上”。这对 contraption 实体本身，
+   以及其载具链可追溯到 contraption 的任何对象（座位、玩家、
+   嵌套 contraption、矿车）都成立。
 
-2. **Collision filter.** `PhysicsTicker.register()` already installs:
+2. **碰撞过滤。** `PhysicsTicker.register()` 已经安装：
 
    ```java
    EntityPhysicsCollisionManager.setEntityFilter(
            entity -> !CreateCompat.shouldStayOnStructure(entity));
    ```
 
-   That filter feeds `StructureCollisionSettings`, which the
-   `Entity.move`-integrated collision path also consults. If another filter
-   already exists, compose with `&&` in the component that installed it; there
-   is no getter for the previous predicate.
+   该过滤器会供给 `StructureCollisionSettings`，而集成到
+   `Entity.move` 的碰撞路径也会查询它。若已存在其他过滤器，
+   则在安装它的组件中用 `&&` 组合；对于先前的谓词
+   没有 getter。
 
-3. **Tick placement.** Call the bridge after the physics world has advanced:
+3. **tick 位置。** 在物理世界推进之后调用桥接：
 
    ```java
    // PhysicsTicker / END_SERVER_TICK, after MinecraftPhysics::tick
@@ -251,138 +244,136 @@ contraption riding a minecart is not picked up automatically; the Create layer's
    }
    ```
 
-   `CreateStructureBridge.registerTicker()` is idempotent and is also invoked
-   lazily by `attach`/`CreateCompat.register()` when Create is present. If the
-   riding manager already owns the post-physics tick, prefer `tickAll(level)`
-   and skip the lazy hook (same result; repeated application is idempotent).
-   `EntityStructureRidingManager` already registers its own END_SERVER_TICK
-   callback; add the bridge call there only if the registry path is used.
+   `CreateStructureBridge.registerTicker()` 是幂等的，且在 Create 存在时也会由 `attach`/`CreateCompat.register()` 惰性调用。若
+   骑乘管理器已拥有物理 tick 之后的 tick，优先使用 `tickAll(level)`
+   并跳过惰性钩子（结果相同；重复应用是幂等的）。
+   `EntityStructureRidingManager` 已经注册了自己的 END_SERVER_TICK
+   回调；仅当使用注册表路径时才在其中加入桥接调用。
 
-4. **Attachment lifecycle.**
-   - On contraption/player entering a structure (or when the riding manager
-     decides the entity is supported): `attach(entity, structure)`.
-   - On disassembly, discard, chunk unload or structure removal:
-     `detach(entity)` or `detachStructure(structure)`.
-   - Persist `StructureAttachment.entityId()`, `structureId()` and
-     `localTransform()` if anchors should survive a restart; after load,
-     `attach(entity, structure, savedLocal)`.
-   - `prune(level)` is a safety net for missed detach calls.
+4. **挂接生命周期。**
+   - 当 contraption/玩家进入结构时（或骑乘管理器
+     判定该实体受支持时）：`attach(entity, structure)`。
+   - 在拆解、丢弃、区块卸载或结构移除时：
+     `detach(entity)` 或 `detachStructure(structure)`。
+   - 若锚点需要经受重启，则持久化 `StructureAttachment.entityId()`、`structureId()` 和
+     `localTransform()`；加载后调用
+     `attach(entity, structure, savedLocal)`。
+   - `prune(level)` 是应对遗漏 detach 调用的安全网。
 
-5. **Passengers.** `applyWorldTransform` translates the vehicle's passengers by
-   the same world delta (recursively, depth ≤
-   `CreateStructureBridge.MAX_PASSENGER_DEPTH`). Vanilla `positionRider` then
-   corrects their exact seat offset on the next entity tick. Do not call
-   `setDeltaMovement` on a contraption entity: Create overrides it as a no-op.
+5. **乘客。** `applyWorldTransform` 会按相同世界增量平移载具的乘客
+   （递归进行，深度 ≤
+   `CreateStructureBridge.MAX_PASSENGER_DEPTH`）。随后原版 `positionRider`
+   会在下一个实体 tick 修正其精确座位偏移。不要对 contraption 实体
+   调用 `setDeltaMovement`：Create 已将其覆写为空操作。
 
-6. **Platform velocity.** Use `target.worldVelocity()` (or
-   `structure.velocityAt(anchor)`) to inherit movement. This is appropriate for
-   ordinary passengers; contraptions should be moved by `setPos` only.
+6. **平台速度。** 使用 `target.worldVelocity()`（或
+   `structure.velocityAt(anchor)`）来继承移动。这适用于
+   普通乘客；contraption 只应通过 `setPos` 移动。
 
-7. **Client sync.** The server calls the vanilla `Entity#setPos` path, so
-   ordinary entity tracking replicates the contraption position. No custom
-   packet is needed for v1. If a custom path is added later, sample the
-   timestamped render pose (`PhysicsStructure#renderStateAt(nowNanos)` or
-   `#interpolatedPoseAt(nowNanos)`) rather than the legacy tick-alpha
-   `interpolatedPose(alpha)`.
+7. **客户端同步。** 服务端走原版 `Entity#setPos` 路径，因此
+   普通的实体跟踪即可复制 contraption 位置。v1 不需要自定义
+   数据包。若日后加入自定义路径，应对带时间戳的渲染姿态
+   采样（`PhysicsStructure#renderStateAt(nowNanos)` 或
+   `#interpolatedPoseAt(nowNanos)`），而非旧式的 tick-alpha
+   `interpolatedPose(alpha)`。
 
-8. **Control hand-off.** `CreateCompat.setControllingPlayer(entity, player)` and
-   `controllingPlayer(entity)` wrap the public Create API. Do not call private
-   fields such as `ControlledContraptionEntity.angle`.
+8. **控制权交接。** `CreateCompat.setControllingPlayer(entity, player)` 和
+   `controllingPlayer(entity)` 封装了公共 Create API。不要调用
+   `ControlledContraptionEntity.angle` 之类的私有字段。
 
-## Behaviour and conflicts to know
+## 需要了解的行为与冲突
 
-- **Create still owns its tick.** The bridge runs at the end of the server
-  tick, after Create's entity tick. A `GantryContraptionEntity` or a
-  `ControlledContraptionEntity` will still move itself / check its controller
-  first; anchoring then overrides the final position. Expect fighting for
-  vehicles that are actively driven by a block entity or minecart.
-- **Recommended v1 scope:** free-standing contraption entities that are not
-  currently controlled by a Create block entity. For bearing/piston/gantry
-  contraptions, either let Create drive them or define an explicit "anchored"
-  mode that detaches the controller first.
-- **Rotations are not forced.** `applyYaw` is opt-in because Create's rendering
-  uses its internal yaw/pitch/angle state. Writing `Entity#setYRot` can make a
-  contraption render sideways relative to its stored rotation.
-- **No forces are applied to structures.** Like the entity collision pass, the
-  bridge is one-way: it reads `pose()`/`velocityAt()` and moves entities only.
-- **All coordinates are world coordinates.** Crythst structures are real
-  physics bodies in the `ServerLevel`, not a separate plot/sub-level coordinate
-  space. There is no `2e7` plot offset to reconcile.
+- **Create 仍然拥有自己的 tick。** 桥接在服务端 tick 末尾运行，
+  即 Create 的实体 tick 之后。`GantryContraptionEntity` 或
+  `ControlledContraptionEntity` 仍会先移动自身/检查其控制器；
+  随后的锚定会覆盖最终位置。对于由方块实体或矿车主动驱动的
+  载具，预期会出现争夺。
+- **推荐的 v1 范围：** 当前不由 Create 方块实体控制的自由
+  contraption 实体。对于轴承/活塞/龙门
+  contraption，要么让 Create 驱动它们，要么定义一个显式的“已锚定”
+  模式，先解除控制器。
+- **不强制旋转。** `applyYaw` 是可选项，因为 Create 的渲染
+  使用其内部的 yaw/pitch/angle 状态。写入 `Entity#setYRot` 可能使
+  contraption 相对于其存储的旋转发生侧向渲染。
+- **不对结构施加力。** 与实体碰撞处理一样，
+  桥接是单向的：它只读取 `pose()`/`velocityAt()` 并移动实体。
+- **所有坐标都是世界坐标。** Crythst 结构是 `ServerLevel` 中真实的
+  物理体，而非独立的地块/子级坐标
+  空间。不存在需要协调的 `2e7` 地块偏移。
 
-## What Sable had to adapt, and what applies here
+## Sable 不得不适配的内容，以及此处适用的部分
 
-Sable's Create mixins live under
-`dev.ryanhcode.sable.mixin.compatibility.create` and are **rendering/UI/reach**
-fixes for plot coordinates (documented in
-`~/IdeaProjects/sable-port/docs/port-notes.md`, "Create 兼容"):
+Sable 的 Create mixin 位于
+`dev.ryanhcode.sable.mixin.compatibility.create`，是针对地块坐标的**渲染/UI/触及距离**
+修复（记录于
+`~/IdeaProjects/sable-port/docs/port-notes.md` 的“Create 兼容”一节）：
 
-- `AABBOutlineMixin`, `BlockClusterOutlineMixin`, `ItemOutlineMixin`,
-  `LineOutlineMixin`, `ValueBoxMixin` — outlines drawn with
-  `pos - camera` where `pos` is a plot coordinate (~2e7).
-- `GhostBlockRendererMixin`, `TransparentGhostBlockRendererMixin` — placement
-  previews drawn in plot space.
-- `ChainConveyorRendererMixin` — far/near LOD decided with a world camera and a
-  plot-space chain midpoint.
-- `AllHandleMixin` — server reach check comparing plot block position with the
-  player's world position, which rejects every Create BE configuration.
-- `SuperGlueSelectionHandlerMixin` — selection/outline handling.
-- `LinkBlockEntityRendererMixin`, `RedstoneLinkNetworkHandlerMixin` — plot-space
-  links and rendering.
+- `AABBOutlineMixin`、`BlockClusterOutlineMixin`、`ItemOutlineMixin`、
+  `LineOutlineMixin`、`ValueBoxMixin` —— 轮廓使用
+  `pos - camera` 绘制，其中 `pos` 是地块坐标（约 2e7）。
+- `GhostBlockRendererMixin`、`TransparentGhostBlockRendererMixin` —— 在地块空间中绘制的放置
+  预览。
+- `ChainConveyorRendererMixin` —— 使用世界相机和地块空间中的链中点来判定远/近 LOD。
+- `AllHandleMixin` —— 服务端触及距离检查，将地块方块位置与
+  玩家的世界位置比较，从而拒绝每一次 Create 方块实体配置。
+- `SuperGlueSelectionHandlerMixin` —— 选择/轮廓处理。
+- `LinkBlockEntityRendererMixin`、`RedstoneLinkNetworkHandlerMixin` —— 地块空间的
+  链接与渲染。
 
-These are **out of scope for Crythst v1**. Crythst structures are not a separate
-plot dimension; their blocks and entities live at normal world coordinates, so
-camera subtraction, reach checks and ghost previews already use one coordinate
-space. What is conceptually relevant:
+这些**不在 Crythst v1 的范围内**。Crythst 结构并非独立的
+地块维度；其方块和实体位于正常世界坐标，因此
+相机减法、触及距离检查和幽灵预览已经使用同一坐标
+空间。概念上相关的是：
 
-- contraption/tick state must stay server-authoritative while rendering is
-  client-side;
-- Create keeps rotation in its own fields, so only the public position path is
-  safe to drive;
-- block actors, mounted storage and interaction are driven by Create's own
-  entity tick and block entities, not by the physics structure.
+- contraption/tick 状态必须保持服务端权威，而渲染在
+  客户端进行；
+- Create 将旋转保存在自己的字段中，因此只有公共位置路径
+  可以安全驱动；
+- 方块 actor、已挂载存储和交互由 Create 自身的
+  实体 tick 与方块实体驱动，而非物理结构。
 
-## What remains (deliberately deferred)
+## 仍未完成的部分（有意推迟）
 
-- **Contraption block actors and movement behaviours**: dispensers, drills,
-  harvesters, rollers, ploughs, seats, controls, etc. still run inside Create's
-  `tickActors()` against the contraption's own transform. They are not remapped
-  onto the physics structure.
-- **Mounted storage**: `MountedItemStorageWrapper`, fuel items, mounted
-  inventories, `tickStorage` continue to belong to Create's entity tick.
-- **Client rendering integration**: contraption rendering, outlines,
-  super-glue selection, filter outlines and ghost previews were not touched.
-  Sable's plot-space mixins are not needed for world-space structures, but a
-  custom contraption-structure renderer may be desirable later.
-- **Contraption collision**: the bridge does not resolve contraption-vs-
-  structure collision or apply reaction impulses. That belongs to the entity
-  riding/collision manager.
-- **Active controller hand-off**: bearing/piston/gantry controllers are not
-  detached or re-parented. Anchoring such a contraption can fight its block
-  entity.
-- **Persistence/sync of anchors**: the registry is in-memory. Persist
-  `entityId + structureId + localTransform` in the riding manager if anchors
-  must survive a restart or chunk unload.
+- **Contraption 方块 actor 与移动行为**：发射器、钻头、
+  收割机、压路机、犁、座位、控制等仍在 Create 的
+  `tickActors()` 中针对 contraption 自身的变换运行。它们不会被重映射
+  到物理结构上。
+- **已挂载存储**：`MountedItemStorageWrapper`、燃料物品、已挂载
+  物品栏、`tickStorage` 仍属于 Create 的实体 tick。
+- **客户端渲染集成**：contraption 渲染、轮廓、
+  超级胶选择、过滤器轮廓和幽灵预览均未改动。
+  Sable 的地块空间 mixin 对世界空间结构并不需要，但日后可能希望有
+  自定义的 contraption-结构渲染器。
+- **Contraption 碰撞**：桥接不处理 contraption 与
+  结构之间的碰撞，也不施加反作用冲量。那属于实体
+  骑乘/碰撞管理器。
+- **活动控制器交接**：轴承/活塞/龙门控制器不会被
+  解除或重新挂接父级。对此类 contraption 进行锚定可能会与其方块
+  实体冲突。
+- **锚点的持久化/同步**：注册表是内存中的。若锚点
+  必须经受重启或区块卸载，请在骑乘管理器中持久化
+  `entityId + structureId + localTransform`。
 
-## Registration
+## 注册
 
-Add one line to the common initialiser (the file is owned by another task, so
-this is intentionally not edited here):
+在通用初始化器中加入一行（该文件由另一项任务负责，因此
+这里有意不编辑）：
 
 ```java
 // io.mikaple.crythst.integration.fabric.CrythstFabric#onInitialize()
 CreateCompat.register(); // no-op and returns false when Create is absent
 ```
 
-`CreateCompat.register()`:
+`CreateCompat.register()`：
 
-- logs once (`enabled` with detected base classes, or `debug` when absent);
-- calls `CreateStructureBridge.registerTicker()` only when Create is present;
-- never throws and never loads a Create class.
+- 记录一次日志（存在时记录带检测到的基类的 `enabled`，不存在时记录 `debug`）；
+- 仅在 Create 存在时调用 `CreateStructureBridge.registerTicker()`；
+- 从不抛出异常，也从不加载 Create 类。
 
-The bridge also lazily registers the same ticker on the first `attach`, so a
-missed registration line does not leave anchors stale.
+桥接还会在首次 `attach` 时惰性注册同一个 ticker，因此即使遗漏了
+注册行，锚点也不会失效。
 
-## Verification
+## 验证
 
 ```bash
 # Builds with no Create on the compile classpath.
@@ -392,12 +383,12 @@ missed registration line does not leave anchors stale.
 ./gradlew test --tests 'io.mikaple.crythst.integration.create.*' --offline
 ```
 
-The tests assert that:
+测试断言：
 
-- `isLoaded()` is `false` in the Create-free test classpath;
-- known `com.zurrtum.create` / `com.simibubi.create` names are recognised and
-  unrelated names are not;
-- all helpers return empty/false for `null`, and `register()` is a safe no-op;
-- local↔world transforms round-trip with translation and rotation;
-- entity yaw converts to a JOML rotation and back;
-- an empty registry, `null` levels and `null` entities never throw.
+- `isLoaded()` 在无 Create 的测试类路径中为 `false`；
+- 已知的 `com.zurrtum.create` / `com.simibubi.create` 名称可被识别，
+  而无关联的名称则不能；
+- 所有辅助方法对 `null` 都返回 empty/false，且 `register()` 是安全的空操作；
+- 局部↔世界变换在带平移和旋转的情况下可往返；
+- 实体 yaw 可转换为 JOML 旋转并可转回；
+- 空注册表、`null` level 和 `null` 实体从不抛出异常。

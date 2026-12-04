@@ -1,34 +1,23 @@
-# Portal rendering and teleport (same-FBO implementation)
+# 传送门渲染与传送（同一 FBO 实现）
 
-> Status: 2026-11-22 rewrite.
-> Scope: `physics/portal`, `physics/portal/network`, `client/render/portal`, and
-> the portal-specific client mixins.
-> Design context: [`seamless-portal-replication.md`](seamless-portal-replication.md).
+> 状态：2026-11-22 重写。
+> 范围：`physics/portal`、`physics/portal/network`、`client/render/portal`，以及传送门专用的客户端 mixin。
+> 设计背景：[`seamless-portal-replication.md`](seamless-portal-replication.md)。
 
-## 1. What is implemented
+## 1. 已实现的内容
 
-The default path is now a **world render transform**, not a per-portal offscreen
-texture:
+默认路径现在是一个**世界渲染变换**，而不是每个传送门单独的离屏纹理：
 
-1. At the end of `LevelExtractor.extract`, each visible linked portal gets a
-   destination `LevelRenderState` extracted for its transformed camera.
-2. At the end of `LevelRenderer.addMainPass`, a portal pass is added to the
-   vanilla `FrameGraphBuilder`.
-3. That pass declares a read/write dependency on the **main** colour+depth
-   handle and draws the destination world directly into it.
-4. The opening is a per-pixel mask built from the real portal polygon. The
-   previous main pixels are restored outside the mask with a RenderPearl
-   composite pass.
-5. The destination camera uses an oblique projection whose near plane is the
-   exit portal plane, so geometry behind the exit cannot leak.
-6. A second recursion layer extracts/draws a portal seen inside the destination
-   view.
+1. 在 `LevelExtractor.extract` 末尾，每个可见的已链接传送门都会针对其变换后的相机提取一个目标 `LevelRenderState`。
+2. 在 `LevelRenderer.addMainPass` 末尾，一个传送门渲染通道会被添加到原版 `FrameGraphBuilder`。
+3. 该通道声明对**主**颜色+深度句柄的读写依赖，并将目标世界直接绘制到其中。
+4. 开口是由真实传送门多边形构建的逐像素掩码。掩码之外先前的主动像素通过一个 RenderPearl 合成通道恢复。
+5. 目标相机使用斜投影，其近平面为出口传送门平面，因此出口后方的几何体不会泄漏。
+6. 第二递归层会提取/绘制在目标视图中看到的传送门。
 
-`PortalRenderPass`-style offscreen captures are no longer used unless the
-explicit `-Dcrythst.portal.offscreenFallback=true` debug flag is set. There is no
-texture-quad surface on the default path.
+除非设置了显式的 `-Dcrythst.portal.offscreenFallback=true` 调试标志，否则不再使用 `PortalRenderPass` 风格的离屏捕获。默认路径上没有纹理四边形表面。
 
-## 2. Exact render path
+## 2. 精确渲染路径
 
 ```text
 LevelExtractor.extract (main camera)
@@ -66,29 +55,21 @@ frame.execute
        └─ depth-restore pass: snapshot depth outside mask * parent mask only
 ```
 
-The chunk draw groups are prepared once per frame during extraction into a
-dedicated mapped `DynamicGpuDataStorageMapped`, not during framegraph execution.
-That avoids the shared `DynamicGpuData` mapped/instanced storage being closed and
-recreated at capacity 2 every frame.
+区块绘制组在提取期间每帧准备一次，写入专用的映射 `DynamicGpuDataStorageMapped`，而不是在 framegraph 执行期间准备。这样避免了共享的 `DynamicGpuData` mapped/instanced 存储每帧以容量 2 关闭并重建。
 
-The destination pass uses the following RenderPearl/Fabric API surface:
+目标通道使用以下 RenderPearl/Fabric API 接口：
 
 - `FrameGraphBuilder` / `FramePass` / `ResourceHandle`
-- `RenderPassDescriptor` with the main `GpuTextureView` colour and depth
-  attachments, plus a `RenderPass.RenderArea` scoped to the opening bounds
-- `ChunkSectionsToRender.renderGroup` and `FeatureRenderDispatcher.PreparedFrame`
-- `SkyRenderer.render`, `FogRenderer`, `GlobalSettingsUniform`,
-  `ProjectionMatrixBuffer`
-- `CommandEncoder.copyTextureToTexture` and `CommandEncoder.clearColorTexture`
-- custom `RenderPipeline`s (`crythst:portal_mask`, `crythst:portal_depth_clear`,
-  `crythst:portal_depth_restore`, `crythst:portal_composite`)
-- `DepthStencilState` for the mask read-only depth test and the depth passes
+- `RenderPassDescriptor`，带有主 `GpuTextureView` 颜色和深度附件，以及限定到开口边界的 `RenderPass.RenderArea`
+- `ChunkSectionsToRender.renderGroup` 和 `FeatureRenderDispatcher.PreparedFrame`
+- `SkyRenderer.render`、`FogRenderer`、`GlobalSettingsUniform`、`ProjectionMatrixBuffer`
+- `CommandEncoder.copyTextureToTexture` 和 `CommandEncoder.clearColorTexture`
+- 自定义 `RenderPipeline`（`crythst:portal_mask`、`crythst:portal_depth_clear`、`crythst:portal_depth_restore`、`crythst:portal_composite`）
+- 用于掩码只读深度测试和深度通道的 `DepthStencilState`
 
-## 3. Why the opening is a mask, not hardware stencil
+## 3. 为什么开口是掩码而非硬件模板
 
-The guide's preferred implementation is a stencil attachment with
-`GL_INCR`/`EQUAL` per recursion layer. In this version of RenderPearl that state
-is **not exposed**:
+该指南首选的实现是使用模板附件，每个递归层使用 `GL_INCR`/`EQUAL`。在这个版本的 RenderPearl 中，该状态**未暴露**：
 
 ```java
 public record DepthStencilState(
@@ -98,119 +79,76 @@ public record DepthStencilState(
         float depthBiasConstant) { ... }
 ```
 
-There are no stencil compare, reference, write-mask or pass-op fields.
-`RenderPassDescriptor` likewise has only colour and depth attachments. Stencil
-formats exist in `GpuFormat`, but no pipeline state can use them.
+没有模板比较、参考值、写掩码或通道操作（pass-op）字段。`RenderPassDescriptor` 同样只有颜色和深度附件。`GpuFormat` 中存在模板格式，但没有任何管线状态可以使用它们。
 
-The implemented equivalent is a real per-pixel, depth-tested mask:
+已实现的等效方案是真正的逐像素、带深度测试的掩码：
 
-- the portal polygon is clipped in homogeneous space and triangulated; each
-  vertex carries the entry/parent plane's reverse-Z depth,
-- the triangles are rasterized into an RGBA8 mask attachment while depth-testing
-  against the per-layer depth snapshot with `GREATER_THAN_OR_EQUAL`,
-- the same polygon is drawn into the main depth as reverse-Z far, opening only
-  the verified portal pixels,
-- the destination world is drawn into the **main** colour+depth attachments,
-- a composite pass keeps destination pixels where the mask is set and restores
-  the snapshot colour elsewhere,
-- a depth-restore pass puts the snapshot depth back **outside** the final mask,
-  leaving destination depth inside it.
+- 传送门多边形在齐次空间中裁剪并三角化；每个顶点携带入口/父平面的 reverse-Z 深度；
+- 三角形被光栅化到 RGBA8 掩码附件中，同时使用 `GREATER_THAN_OR_EQUAL` 针对每层深度快照进行深度测试；
+- 同一个多边形以 reverse-Z 远值绘制到主深度中，只打开已验证的传送门像素；
+- 目标世界被绘制到**主**颜色+深度附件中；
+- 一个合成通道在掩码已设置的位置保留目标像素，并在其他位置恢复快照颜色；
+- 一个深度恢复通道将快照深度放回最终掩码**之外**，在掩码内部保留目标深度。
 
-This is a mask pass, not a texture quad. It is not described as hardware stencil
-in code or docs.
+这是一个掩码通道，而不是纹理四边形。代码和文档中都没有将其描述为硬件模板。
 
-## 4. Destination state and section visibility
+## 4. 目标状态与 section 可见性
 
-`PortalVisibility` creates a **separate** `LevelRenderState`; it never reuses the
-main camera's state. It swaps:
+`PortalVisibility` 创建一个**独立的** `LevelRenderState`；它从不复用主相机的状态。它交换：
 
-- `LevelExtractor.levelRenderState`,
-- `Camera` position/rotation/cull/captured frustums,
-- `LevelRenderer.visibleSections` / `nearbyVisibleSections`,
-- the section dispatcher camera position.
+- `LevelExtractor.levelRenderState`，
+- `Camera` 的位置/旋转/剔除/捕获视锥体，
+- `LevelRenderer.visibleSections` / `nearbyVisibleSections`，
+- section 调度器的相机位置。
 
-All of them are restored in a `finally` block. The shared `ViewArea` is not
-re-centred. Destination sections are selected from the existing main-camera
-storage by `PortalSectionVisibility`, bounded by
-`MAX_VISIBLE_SECTIONS`/`MAX_SCANNED_SECTIONS`.
+所有这些都在 `finally` 块中恢复。共享的 `ViewArea` 不会被重新居中。目标 section 由 `PortalSectionVisibility` 从现有的主相机存储中选择，并受 `MAX_VISIBLE_SECTIONS`/`MAX_SCANNED_SECTIONS` 限制。
 
-Consequence: the destination area must already be covered by the main camera's
-`ViewArea` and loaded chunks. A separate destination view area/chunk ticket is
-still required for distant or cross-dimension views.
+后果：目标区域必须已被主相机的 `ViewArea` 和已加载区块覆盖。对于远距离或跨维度视图，仍需要单独的目标视图区域/区块 ticket。
 
-## 5. Recursion
+## 5. 递归
 
-- Default `-Dcrythst.portal.recursion=2`.
-- Layer 1 = portal in the main camera.
-- Layer 2 = portal visible in layer 1's destination camera.
-- Ancestor ids are excluded; over-limit children are not extracted.
-- Layer 2 multiplies its mask by layer 1's mask, so it cannot paint outside the
-  outer opening.
-- Layer 2's mask is depth-tested against layer 1's *destination* depth (the
-  layer snapshot), so a wall in front of portal 2 occludes it instead of being
-  painted over.
-- Depth is restored only outside `mask2 * mask1`; layer 1's destination depth
-  survives inside the outer opening for layer 2 and later depth consumers.
-- The current cap is 2 layers. Supporting deeper chains would require baking the
-  full ancestor-mask product into each layer or a stencil stack; the public
-  RenderPearl mask path only has one parent-mask sampler.
+- 默认 `-Dcrythst.portal.recursion=2`。
+- 第 1 层 = 主相机中的传送门。
+- 第 2 层 = 在第 1 层目标相机中可见的传送门。
+- 祖先 id 会被排除；超出限制的子项不会被提取。
+- 第 2 层将其掩码乘以第 1 层的掩码，因此无法绘制到外部开口之外。
+- 第 2 层的掩码针对第 1 层的*目标*深度（层快照）进行深度测试，因此传送门 2 前方的墙壁会遮挡它，而不是被覆盖绘制。
+- 深度仅在 `mask2 * mask1` 之外恢复；第 1 层的目标深度在外层开口内部保留，供第 2 层及后续深度使用方使用。
+- 当前上限是 2 层。支持更深的链需要将完整的祖先掩码乘积烘焙到每一层，或使用模板栈；公共 RenderPearl 掩码路径只有一个父掩码采样器。
 
-## 6. Teleport and crossing
+## 6. 传送与穿越
 
-Server (`PortalTeleporter`):
+服务端（`PortalTeleporter`）：
 
-- swept body-centre segment vs the polygon (projectiles included),
-- entity/player position, velocity, yaw/pitch, fall distance and on-ground state,
-- vehicle passengers carried with the same rigid offset,
-- physics bodies with pose, linear velocity, angular velocity, rotation and a per-body gravity/up override,
-- cross-dimension entity teleport via `Entity.teleport`,
-- 10-tick cooldown on both sides of the link (anti-return),
-- leashes are removed on cross-dimension traversal; same-dimension leashes are
-  kept for the vanilla leash tick.
+- 扫掠的物理体中心线段与多边形求交（包括弹射物），
+- 实体/玩家位置、速度、yaw/pitch、下落距离和着地状态，
+- 载具乘客以相同的刚性偏移被携带，
+- 物理体携带姿态、线速度、角速度、旋转以及每个物理体的重力/上方向覆盖，
+- 跨维度实体传送通过 `Entity.teleport`，
+- 链接两侧均有 10 tick 冷却（防止返回），
+- 跨维度穿越时移除拴绳；同维度拴绳保留，用于原版拴绳 tick。
 
-Client (`PortalCrossingController`):
+客户端（`PortalCrossingController`）：
 
-- same-dimension local player predicts the same rigid transform at the crossing,
-  so the camera continues instead of waiting for the server tick,
-- updates `oldPosAndRot` so interpolation does not smear,
-- cross-dimension crossing waits for the authoritative server transition,
-- no mandatory fade; the legacy fade is opt-in (`-Dcrythst.portal.fade=true`).
+- 同维度本地玩家在穿越时预测相同的刚性变换，因此相机会继续前进而不是等待服务端 tick，
+- 更新 `oldPosAndRot`，使插值不会拖影，
+- 跨维度穿越等待权威服务端转换，
+- 没有强制淡入淡出；遗留淡入淡出为可选启用（`-Dcrythst.portal.fade=true`）。
 
-After predicting, the client sends a small `crythst:portal_traversal` intent
-packet containing the pre-transform swept samples. The server prefers its own
-swept segment reconstructed from `xo/yo/zo` + the current body centre. If the
-server has not yet received that movement (latency), it accepts the client
-prediction only when its intersection point is within 2.5 blocks of the
-authoritative body centre. Placement, velocity and rotation are read from the
-server player (`getEyePosition`, `getKnownMovement`/delta movement, yaw/pitch),
-never from a client-supplied target. Unverifiable predictions get an
-authoritative `player.connection.teleport(...)` correction.
+预测之后，客户端发送一个小型 `crythst:portal_traversal` 意图数据包，其中包含变换前的扫掠采样。服务端优先使用其根据 `xo/yo/zo` + 当前物理体中心重建的自身扫掠线段。如果服务端尚未收到该移动（延迟），仅当其交点位于权威物理体中心 2.5 方块范围内时，才接受客户端预测。放置、速度和旋转从服务端玩家读取（`getEyePosition`、`getKnownMovement`/delta movement、yaw/pitch），绝不来自客户端提供的目标。无法验证的预测会得到权威的 `player.connection.teleport(...)` 修正。
 
-## 7. Sync and moving portals
+## 7. 同步与移动传送门
 
-- `PortalManager` is the only authority.
-- `PortalManager.revision()` changes on create/link/remove/move/reshape/load.
-- `PortalSyncServer` sends the complete immutable registry on join, request and
-  revision change.
-- `PortalSyncClient` publishes it to `PortalClientCache` on the client thread.
-- `PortalTraversalPayload` is the only C2S portal packet: a validated crossing
-  notice, not a target position.
-- `PortalManager.move(name, plane)` updates the pose without changing the UUID
-  or link; clients receive the new pose in the next full snapshot.
-- A moving carrier is bound with `PortalManager.attach(name, structure)` (or
-  `/crythst portal attach <name> [bodyId]`). The portal then stores a
-  `PortalAnchor` — the carrier body id plus the plane in the carrier's local
-  space — instead of an absolute plane. Nothing is re-broadcast per tick: the
-  server resolves the world plane from `PhysicsStructure#pose()` at teleport
-  time, and the client resolves it from
-  `ClientStructureCache#interpolatedPose(bodyId, nowNanos)` once per frame
-  through `PortalClientCache.effective(nowNanos)`. `detach` freezes the portal
-  at its current world plane.
-- The carrier bodies themselves are never teleported by their own portals, and
-  an entity stepping out of a carried portal inherits the exit carrier's
-  velocity so it is not left behind.
+- `PortalManager` 是唯一权威。
+- `PortalManager.revision()` 在创建/链接/移除/移动/重塑/加载时改变。
+- `PortalSyncServer` 在加入、请求和 revision 变化时发送完整不可变注册表。
+- `PortalSyncClient` 在客户端线程将其发布到 `PortalClientCache`。
+- `PortalTraversalPayload` 是唯一的 C2S 传送门数据包：一个经过校验的穿越通知，而不是目标位置。
+- `PortalManager.move(name, plane)` 更新姿态而不改变 UUID 或链接；客户端会在下一个完整快照中收到新姿态。
+- 移动载体通过 `PortalManager.attach(name, structure)`（或 `/crythst portal attach <name> [bodyId]`）绑定。传送门随后存储一个 `PortalAnchor`——载体物理体 id 加上载体局部空间中的平面——而不是绝对平面。不会每 tick 重新广播任何内容：服务端在传送时从 `PhysicsStructure#pose()` 解析世界平面，客户端每帧通过 `PortalClientCache.effective(nowNanos)` 从 `ClientStructureCache#interpolatedPose(bodyId, nowNanos)` 解析。`detach` 会将传送门冻结在其当前世界平面。
+- 载体物理体本身永远不会被其自身的传送门传送，从被携带传送门中走出的实体会继承出口载体的速度，因此不会被落下。
 
-## 8. Feature flags
+## 8. 功能开关
 
 ```text
 -Dcrythst.portal.render=false             disable the portal renderer
@@ -223,98 +161,71 @@ authoritative `player.connection.teleport(...)` correction.
 -Dcrythst.portal.fade=true                opt-in legacy debug fade
 ```
 
-Two F3 + F6 entries come from the mod itself (both off by default):
+两个 F3 + F6 条目来自模组本身（默认均关闭）：
 
-| Entry | What it shows |
+| 条目 | 显示内容 |
 | --- | --- |
-| `crythst:portal` | opening outline, plane normal, right/up axes, destination outline + link line (same dimension only), the traversal box, and a label with name, size, link and carrier body id. |
-| `crythst:portal_stats` | portals rendered, deepest recursion layer, extracted chunk sections, extraction and pass-recording milliseconds, and the active recursion/per-round/target caps. |
+| `crythst:portal` | 开口轮廓、平面法线、右/上轴、目标轮廓 + 链接线（仅同维度）、穿越盒，以及包含名称、大小、链接和载体物理体 id 的标签。 |
+| `crythst:portal_stats` | 已渲染传送门数、最深递归层、已提取的区块 section、提取和通道记录毫秒数，以及活动的递归/每轮/目标上限。 |
 
-## 9. Acceptance against the guide's section 10
+## 9. 对照指南第 10 节的验收
 
-| Criterion | State |
+| 标准 | 状态 |
 | --- | --- |
-| Per-frame parallax through the opening | **Implemented.** Destination state is extracted and drawn every frame. |
-| Camera crossing without a snap / black screen | **Implemented for same-dimension links** by client prediction + server correction. Cross-dimension waits for the server transition. |
-| Per-pixel opening, not a rectangular texture | **Implemented** as a clipped polygon mask, depth-tested against the per-layer scene depth, plus composite/depth-restore. Hardware stencil is blocked by RenderPearl. |
-| Destination entities / block entities / particles / sky / fog | **Implemented** for entities, block entities, particles, sky, fog, clouds, weather and world border. OIT/see-through/always-on-top features, block-breaking overlays, transient blocks and destination gizmos are not yet submitted. |
-| At least 2 recursion layers | **Implemented** (layer 1 + layer 2); layer 2 is depth-tested against layer 1's destination depth and depth is restored only outside `mask2 * mask1`. |
-| Same-dimension + cross-dimension + multiplayer | Same-dimension render + teleport, cross-dimension teleport, multiplayer registry sync. Cross-dimension **rendering** is blocked (one `ClientLevel`). |
-| Moving portals | **Implemented** through `PortalAnchor`: the server samples `PhysicsStructure#pose()` and the client samples `ClientStructureCache#interpolatedPose` every frame (see §7). |
-| Cost scales with opening pixels, not whole-world redraw | **Partial.** Destination terrain/entities are scissored to the opening bounds, but the destination section extraction is full visible-set extraction and the sky/snapshot are full-frame. See §10. |
-| In-game automated test + screenshot regression | **Blocked in this change.** No client/gametest run was permitted; pure tests cover the math. |
+| 穿过开口的逐帧视差 | **已实现。** 目标状态每帧都被提取并绘制。 |
+| 相机穿越无跳变 / 黑屏 | **同维度链接已实现**，通过客户端预测 + 服务端修正。跨维度等待服务端转换。 |
+| 逐像素开口，而非矩形纹理 | **已实现**为裁剪多边形掩码，针对每层场景深度进行深度测试，再加上合成/深度恢复。硬件模板受 RenderPearl 限制无法使用。 |
+| 目标实体 / 方块实体 / 粒子 / 天空 / 雾 | 实体、方块实体、粒子、天空、雾、云、天气和世界边界**已实现**。OIT/透视/始终置顶特性、方块破坏叠加层、瞬态方块和目标 gizmo 尚未提交。 |
+| 至少 2 个递归层 | **已实现**（第 1 层 + 第 2 层）；第 2 层针对第 1 层的目标深度进行深度测试，深度仅在 `mask2 * mask1` 之外恢复。 |
+| 同维度 + 跨维度 + 多人游戏 | 同维度渲染 + 传送、跨维度传送、多人游戏注册表同步。跨维度**渲染**受阻（只有一个 `ClientLevel`）。 |
+| 移动传送门 | 通过 `PortalAnchor` **已实现**：服务端采样 `PhysicsStructure#pose()`，客户端每帧采样 `ClientStructureCache#interpolatedPose`（见 §7）。 |
+| 开销随开口像素而非整个世界重绘缩放 | **部分实现。** 目标地形/实体被裁剪到开口边界，但目标 section 提取仍是完整可见集提取，天空/快照也是全帧。见 §10。 |
+| 游戏内自动化测试 + 截图回归 | **本次更改中受阻。** 不允许运行客户端/gametest；纯测试覆盖数学部分。 |
 
-## 10. Performance tradeoff
+## 10. 性能权衡
 
-The destination draw itself is scoped:
+目标绘制本身是限定范围的：
 
-- `RenderPass.RenderArea` limits terrain/entity/BE fill and the mask/depth-clear
-  passes to the portal's screen rectangle,
-- the polygon depth clear writes only the clipped opening,
-- chunk draw groups are prepared once per frame during extraction with a
-  dedicated, pre-sized mapped storage (no per-frame UBO recreation/log spam).
+- `RenderPass.RenderArea` 将地形/实体/BE 填充以及掩码/深度清除通道限制在传送门的屏幕矩形内，
+- 多边形深度清除只写入裁剪后的开口，
+- 区块绘制组在提取期间每帧准备一次，使用专用的预分配映射存储（不会每帧重建 UBO/刷屏日志）。
 
-Three operations remain full-frame:
+仍有三个操作是全帧的：
 
-1. **snapshot colour+depth** per rendered layer, because composite/depth-restore
-   need the pre-layer pixels/depth;
-2. **destination sky**, because `SkyRenderer.render` creates its own full-screen
-   `RenderPass` and exposes no render-area parameter;
-3. **composite and depth-restore full-screen triangles** (the depth restore
-   discards inside the mask, but still visits the screen).
+1. **快照颜色+深度**，每个渲染层都需要，因为合成/深度恢复需要层之前的像素/深度；
+2. **目标天空**，因为 `SkyRenderer.render` 会创建自己的全屏 `RenderPass`，且没有暴露渲染区域参数；
+3. **合成和深度恢复全屏三角形**（深度恢复会在掩码内部丢弃，但仍会访问屏幕）。
 
-The destination section extract also walks the destination visible set from the
-main `ViewArea`, so its CPU cost scales with destination sections rather than
-opening pixels. Profiling on the target machine is required before claiming the
-3 ms target from M2; the trace line reports extract/draw timings.
+目标 section 提取还会从主导 `ViewArea` 遍历目标可见集，因此其 CPU 开销随目标 section 数量而不是开口像素缩放。在声称达到 M2 的 3 ms 目标之前，需要在目标机器上进行性能分析；trace 行会报告提取/绘制耗时。
 
-## 11. Remaining blockers with proof
+## 11. 有证据的剩余阻碍
 
-1. **Hardware stencil is not expressible.**
-   `com.mojang.renderpearl.api.pipeline.DepthStencilState` has only
-   `depthTest`, `writeDepth`, `depthBiasScaleFactor`, `depthBiasConstant`.
-   `RenderPassDescriptor` has only colour/depth attachment lists. The mask path
-   is the closest true per-pixel implementation.
-2. **Cross-dimension rendering needs a second client level.**
-   The client has one `Minecraft.level`/`ClientLevel`; `PortalSnapshot.viewableIn`
-   filters cross-dimension destinations. Teleport works; rendering does not.
-3. **Distant destination sections need a separate view area/ticket.**
-   Moving the shared `ViewArea` resets section meshes in 26.3. This rewrite
-   deliberately does not do that; a separate destination `ViewArea` is future
-   work.
-4. **Scoped sky requires either raw GL or a rewritten sky pass.**
-   `SkyRenderer.render` hardcodes a full-screen render pass around its private
-   target. The pass therefore keeps a full-frame snapshot/composite.
-5. **OIT and advanced feature phases are not mirrored into the destination pass.**
-   The portal pass uses the classic opaque/translucent groups and the solid /
-   translucent / after-terrain feature phases.
-6. **No automated in-game visual regression.**
-   There is no Fabric client-gametest setup in this repository and this change
-   was not allowed to launch `runClient`. Pure tests cover mask clipping,
-   recursion, crossing sweeps, camera continuity, transforms and persistence.
+1. **硬件模板无法表达。**
+   `com.mojang.renderpearl.api.pipeline.DepthStencilState` 只有 `depthTest`、`writeDepth`、`depthBiasScaleFactor`、`depthBiasConstant`。`RenderPassDescriptor` 只有颜色/深度附件列表。掩码路径是最接近的真正逐像素实现。
+2. **跨维度渲染需要第二个客户端层级。**
+   客户端只有一个 `Minecraft.level`/`ClientLevel`；`PortalSnapshot.viewableIn` 会过滤跨维度目标。传送可用；渲染不可用。
+3. **远距离目标 section 需要单独的视图区域/ticket。**
+   在 26.3 中移动共享 `ViewArea` 会重置 section 网格。本次重写刻意不这样做；单独的目标 `ViewArea` 属于未来工作。
+4. **限定范围的天空需要原始 GL 或重写的天空通道。**
+   `SkyRenderer.render` 在其私有目标周围硬编码了一个全屏渲染通道。因此该通道保留全帧快照/合成。
+5. **OIT 和高级特性阶段未镜像到目标通道。**
+   传送门通道使用经典的不透明/半透明组以及实心 / 半透明 / 地形后处理特性阶段。
+6. **没有自动化游戏内视觉回归。**
+   此仓库中没有 Fabric 客户端 gametest 设置，且本次更改不允许启动 `runClient`。纯测试覆盖掩码裁剪、递归、穿越扫掠、相机连续性、变换和持久化。
 
-## 12. Tests
+## 12. 测试
 
-Pure tests (no Minecraft bootstrap):
+纯测试（无需 Minecraft 启动）：
 
-- `PortalMaskGeometryTest`: front-facing mask, behind-camera rejection,
-  near-plane clipping, off-screen bounds, reverse-Z plane depth, and depth
-  classification.
-- `PortalMaskPolicyTest`: layer mask product, destination keep/discard and
-  snapshot-depth restore policy.
-- `PortalTraversalAuthorityTest`: server-segment precedence and the 2.5-block
-  latency fallback for client predictions.
-- `PortalTeleportMathTest`: finite samples, server-body radius and transform
-  math.
-- `PortalRecursionTest`: layer increments, limit, ancestor exclusion.
-- `PortalCrossingSweepTest`: swept projectile-style segment, polygon rejection,
-  exit safe zone.
-- `PortalCameraMathTest`: rigid camera pose, projective identity on the plane,
-  path continuity across the seam, oblique exit clip.
-- `PortalTeleportMathTest`: pose/velocity/angular/up transform, inverse
-  round-trip, player feet, exit bias, swept plane parameter.
-- `PortalShapeTest`: rectangle/polygon containment and crossing.
-- `PortalPersistenceTest`: v1→v2 rectangle migration, polygon outline round trip.
-- `PortalTraversalTest` and `PortalCameraSanityTest` remain green.
-- `PortalCaptureSchedulerTest` is retained for the demoted legacy capture
-  scheduler.
+- `PortalMaskGeometryTest`：正面掩码、相机后方拒绝、近平面裁剪、屏幕外边界、reverse-Z 平面深度和深度分类。
+- `PortalMaskPolicyTest`：层掩码乘积、目标保留/丢弃和快照深度恢复策略。
+- `PortalTraversalAuthorityTest`：服务端线段优先，以及客户端预测的 2.5 方块延迟回退。
+- `PortalTeleportMathTest`：有限采样、服务端物理体半径和变换数学。
+- `PortalRecursionTest`：层递增、限制、祖先排除。
+- `PortalCrossingSweepTest`：扫掠的弹射物风格线段、多边形拒绝、出口安全区。
+- `PortalCameraMathTest`：刚性相机姿态、平面上的投影恒等、跨接缝的路径连续性、斜出口裁剪。
+- `PortalTeleportMathTest`：姿态/速度/角速度/上方向变换、逆向往返、玩家脚部、出口偏置、扫掠平面参数。
+- `PortalShapeTest`：矩形/多边形包含与穿越。
+- `PortalPersistenceTest`：v1→v2 矩形迁移、多边形轮廓往返。
+- `PortalTraversalTest` 和 `PortalCameraSanityTest` 保持通过。
+- `PortalCaptureSchedulerTest` 为已降级的遗留捕获调度器保留。

@@ -1,28 +1,23 @@
-# Block special rendering without `BlockEntityRenderer#submit`
+# 不借助 `BlockEntityRenderer#submit` 实现方块特殊渲染
 
-This document describes `io.mikaple.crythst.client.render.block`, a small
-client-only API for drawing a block with a custom model/shader while keeping
-the block itself invisible to the chunk mesher.
+本文介绍 `io.mikaple.crythst.client.render.block`，这是一个小型纯客户端 API，用于使用自定义模型/着色器绘制方块，同时让方块本身对区块网格生成器不可见。
 
-The design is based on EnderTech's Enderite block renderer, but replaces the
-block-entity path with a client-tick position scanner plus one level-render
-submission pass. A block does **not** need a `BlockEntity`, a
-`BlockEntityType`, or a `BlockEntityRenderer` to use it.
+该设计基于 EnderTech 的 Enderite 方块渲染器，但用客户端刻位置扫描器加上一次关卡渲染提交过程取代了方块实体路径。使用该 API 时，方块**不需要** `BlockEntity`、`BlockEntityType` 或 `BlockEntityRenderer`。
 
-## Files
+## 文件
 
-| File | Purpose |
+| 文件 | 用途 |
 | --- | --- |
-| `SpecialBlockRenderer.java` | Functional callback for one block submission. |
-| `SpecialBlockRenderContext.java` | Immutable per-block data (pos, state, level, partial tick, camera position, distance). |
-| `SpecialBlockRenderers.java` | `Block -> SpecialBlockRenderer` registry. |
-| `SpecialBlockRenderManager.java` | Client-tick scanner, cache pruning, camera-relative `BEFORE_GIZMOS` submission. |
-| `SpecialBlockLight.java` | Light sampling with the EnderTech solid-block neighbour correction. |
-| `ItemModelBlockRenderer.java` | Example renderer: a block drawn through its own item model. |
+| `SpecialBlockRenderer.java` | 单个方块提交的功能回调。 |
+| `SpecialBlockRenderContext.java` | 不可变的逐方块数据（位置、状态、关卡、部分刻、相机位置、距离）。 |
+| `SpecialBlockRenderers.java` | `Block -> SpecialBlockRenderer` 注册表。 |
+| `SpecialBlockRenderManager.java` | 客户端刻扫描器、缓存清理、相机相对 `BEFORE_GIZMOS` 提交。 |
+| `SpecialBlockLight.java` | 带 EnderTech 实心方块邻接修正的光照采样。 |
+| `ItemModelBlockRenderer.java` | 示例渲染器：通过方块自身的物品模型绘制方块。 |
 
-## Registration
+## 注册
 
-Register the manager once, from the client initializer:
+在客户端初始化器中注册一次管理器：
 
 ```java
 public final class ExampleClient implements ClientModInitializer {
@@ -40,23 +35,20 @@ public final class ExampleClient implements ClientModInitializer {
 }
 ```
 
-For the Crythst mod, the call belongs in
-`io.mikaple.crythst.integration.fabric.client.CrythstClient#onInitializeClient`:
+对于 Crythst 模组，该调用应放在 `io.mikaple.crythst.integration.fabric.client.CrythstClient#onInitializeClient` 中：
 
 ```java
 SpecialBlockRenderManager.register();
 ItemModelBlockRenderer.register(MyBlocks.STAR_BLOCK);
 ```
 
-`SpecialBlockRenderManager.register()` is idempotent. Registering a renderer
-after the manager is also fine; the next scan picks it up.
+`SpecialBlockRenderManager.register()` 是幂等的。在管理器之后注册渲染器也没问题；下一次扫描会将其纳入。
 
-## The invisible/particle-only block model
+## 不可见/仅粒子方块模型
 
-The normal chunk mesh must not draw the block, otherwise the special model and
-the vanilla cube overlap (z-fighting, double brightness, wrong transparency).
+普通区块网格绝不能绘制该方块，否则特殊模型会与原版立方体重叠（z-fighting、亮度翻倍、透明度错误）。
 
-1. Make the block's render shape invisible:
+1. 将方块的渲染形状设为不可见：
 
 ```java
 public final class StarBlock extends Block {
@@ -71,11 +63,9 @@ public final class StarBlock extends Block {
 }
 ```
 
-2. Give the blockstate a **particle-only** model: zero elements and a particle
-   texture. The particle texture is still used by break particles and by the
-   moving-block fallback where applicable.
+2. 为方块状态提供一个**仅粒子**模型：零个元素以及一个粒子纹理。破坏粒子以及适用时的移动方块回退渲染仍会使用该粒子纹理。
 
-`assets/<namespace>/blockstates/star_block.json`:
+`assets/<namespace>/blockstates/star_block.json`：
 
 ```json
 {
@@ -85,7 +75,7 @@ public final class StarBlock extends Block {
 }
 ```
 
-`assets/<namespace>/models/block/star_block.json`:
+`assets/<namespace>/models/block/star_block.json`：
 
 ```json
 {
@@ -96,56 +86,38 @@ public final class StarBlock extends Block {
 }
 ```
 
-3. The **item** model is separate and can still be a normal cube or a custom
-   special model. `ItemModelBlockRenderer` resolves `new ItemStack(block)`'s
-   item model, so the item form is what appears in the world.
+3. **物品**模型是独立的，仍可以是普通立方体或自定义特殊模型。`ItemModelBlockRenderer` 会解析 `new ItemStack(block)` 的物品模型，因此在世界中呈现的是物品形态。
 
-This is the same split EnderTech uses: `createParticleOnlyBlock` for the block
-model, and a normal/special cube item model for the item form.
+这与 EnderTech 采用的拆分方式相同：方块模型使用 `createParticleOnlyBlock`，物品形态则使用普通/特殊立方体物品模型。
 
-## Why this avoids `BlockEntityRenderer#submit`
+## 为何能避开 `BlockEntityRenderer#submit`
 
-A `BlockEntityRenderer` is driven by block-entity extraction and has its own
-view-distance/culling rules. With an invisible block model, that can make a
-block disappear when the BER stops being extracted. In EnderTech the workaround
-was a very large `getViewDistance()`.
+`BlockEntityRenderer` 由方块实体提取驱动，并有自己的视距/剔除规则。配合不可见方块模型时，当 BER 不再被提取，方块就可能消失。EnderTech 中的变通方案是设置一个非常大的 `getViewDistance()`。
 
-This API instead:
+而本 API 则：
 
-- stores no block entity and registers no BER;
-- scans only loaded chunks around the player on the client tick;
-- keeps an immutable `BlockPos -> BlockState` cache and looks the renderer up
-  from the registry during submission;
-- submits every cached block from one `LevelRenderEvents.BEFORE_GIZMOS`
-  listener using the level's `SubmitNodeCollector`.
+- 不存储方块实体，也不注册 BER；
+- 仅在客户端刻扫描玩家周围已加载的区块；
+- 维护一个不可变的 `BlockPos -> BlockState` 缓存，并在提交期间从注册表查找渲染器；
+- 通过一个 `LevelRenderEvents.BEFORE_GIZMOS` 监听器，使用关卡的 `SubmitNodeCollector` 提交每个已缓存方块。
 
-There is exactly one hook and one submission pass per frame, independent of
-block-entity bookkeeping. The block can be a plain `Block`.
+每帧恰好有一个钩子和一次提交过程，与方块实体簿记无关。方块可以是普通的 `Block`。
 
-## Example renderer: `ItemModelBlockRenderer`
+## 示例渲染器：`ItemModelBlockRenderer`
 
-`ItemModelBlockRenderer` reproduces EnderTech's Enderite block concept:
+`ItemModelBlockRenderer` 复现了 EnderTech 的 Enderite 方块概念：
 
-1. Resolve the block's item model with
-   `ItemModelResolver#updateForNonLiving(..., ItemDisplayContext.NONE, player)`.
-2. Translate `+0.5` on all axes. The item path centres the model around the
-   origin; the manager's pose is already at the block's minimum corner, so the
-   result occupies exactly the block cell.
-3. Call `ItemStackRenderState#submit(poseStack, collector, light, overlay, 0)`.
+1. 使用 `ItemModelResolver#updateForNonLiving(..., ItemDisplayContext.NONE, player)` 解析方块的物品模型。
+2. 在所有轴上平移 `+0.5`。物品路径会将模型居中于原点；管理器的姿态已经位于方块的最小角，因此结果正好占据该方块单元。
+3. 调用 `ItemStackRenderState#submit(poseStack, collector, light, overlay, 0)`。
 
-The render state is re-resolved every frame, like a vanilla item frame, so it
-stays correct after resource reloads. The `ItemStack` is created lazily on the
-render thread, not in a static initializer: early resource-reload code can run
-before item data components are bound, and a static `new ItemStack(...)` then
-fails permanently with "Components not bound yet".
+渲染状态每帧都会重新解析，与原版物品展示框类似，因此在资源重载后仍保持正确。`ItemStack` 在渲染线程上延迟创建，而不是在静态初始化器中创建：早期资源重载代码可能在物品数据组件绑定之前运行，此时静态的 `new ItemStack(...)` 会永久失败并报出 "Components not bound yet"。
 
-`ItemModelBlockRenderer.register(block)` is a convenience that creates the
-renderer and registers it in one call.
+`ItemModelBlockRenderer.register(block)` 是一个便捷方法，可在一次调用中创建渲染器并注册它。
 
-### Custom renderers
+### 自定义渲染器
 
-Implement `SpecialBlockRenderer` directly for anything that is not an item
-model:
+对于任何不是物品模型的内容，直接实现 `SpecialBlockRenderer`：
 
 ```java
 SpecialBlockRenderers.register(MyBlocks.HOLOGRAM,
@@ -157,138 +129,63 @@ SpecialBlockRenderers.register(MyBlocks.HOLOGRAM,
         });
 ```
 
-The pose is already camera-relative and translated to the block corner. Do not
-subtract the camera again.
+姿态已经是相机相对的，并已平移到方块角点。不要再减去相机位置。
 
-## Combining with a custom shader
+## 与自定义着色器结合
 
-There are two paths.
+有两种路径。
 
-### 1. Reuse the item special-model pipeline (recommended)
+### 1. 复用物品特殊模型管线（推荐）
 
-If the block item's item model uses a `minecraft:special` model renderer, then
-`ItemModelBlockRenderer` automatically uses it. This is the intended wiring
-point for the star shader renderer in
-`io.mikaple.crythst.client.render.star.StarItemModelRenderer`:
+如果方块物品的物品模型使用了 `minecraft:special` 模型渲染器，`ItemModelBlockRenderer` 就会自动使用它。这正是 `io.mikaple.crythst.client.render.star.StarItemModelRenderer` 中星星着色器渲染器的预期接入点：
 
-- The item model JSON points at a `minecraft:special` model whose renderer is
-  the star special model.
-- The same model is used for GUI, hand, item frames, dropped items, and the
-  placed block. No extra block renderer code is needed.
-- The star renderer submits the real model first, then a depth-tested star
-  overlay with the same geometry. Because `ItemModelBlockRenderer` calls
-  `ItemStackRenderState#submit`, the block gets exactly the same two-pass
-  depth behaviour as an item in the hand. The overlay reads the depth written
-  by the real block model, so stars cannot leak through the block, through
-  adjacent blocks, or through terrain that is closer to the camera.
-- `ItemModelBlockRenderer` translates `+0.5` on all axes before submitting.
-  Both star passes receive that same pose, so their depth values match and no
-  per-block depth adjustment is necessary.
+- 物品模型 JSON 指向一个 `minecraft:special` 模型，其渲染器为星星特殊模型。
+- 同一模型用于 GUI、手持、物品展示框、掉落物以及已放置的方块。无需额外的方块渲染器代码。
+- 星星渲染器先提交真实模型，然后提交具有相同几何体的、带深度测试的星星叠加层。由于 `ItemModelBlockRenderer` 调用了 `ItemStackRenderState#submit`，方块会获得与手持物品完全相同的两遍深度行为。叠加层读取真实方块模型写入的深度，因此星星不会穿透方块、相邻方块或更靠近相机的地形。
+- `ItemModelBlockRenderer` 在提交前会在所有轴上平移 `+0.5`。两个星星渲染遍都接收相同的姿态，因此它们的深度值相匹配，无需逐方块调整深度。
 
-The block API intentionally does not reference that class, so it compiles
-before the item renderer exists. Once the item renderer is registered, the
-existing `ItemModelBlockRenderer.register(block)` wiring picks it up on the
-next resource load.
+方块 API 有意不引用该类，因此它可以在物品渲染器存在之前编译。一旦物品渲染器注册完成，现有的 `ItemModelBlockRenderer.register(block)` 接线会在下一次资源加载时将其纳入。
 
-If you need block-specific geometry, use a separate item model for the block
-item or submit custom quads directly.
+如果需要方块专属的几何体，请为方块物品使用单独的物品模型，或直接提交自定义四边形。
 
-### 2. Submit your own geometry with a custom `RenderType`
+### 2. 使用自定义 `RenderType` 提交自己的几何体
 
-From a `SpecialBlockRenderer`, use the same collector APIs vanilla uses:
+在 `SpecialBlockRenderer` 中，使用与原版相同的收集器 API：
 
-- `SubmitNodeCollector#submitItem(...)` for item quads (`ItemQuads`), which is
-  what `StarItemModelRenderer` does;
-- `SubmitNodeCollector#submitCustomGeometry(...)` for arbitrary vertex data;
-- `SubmitNodeCollector#submitBlockModel(...)` if you already have baked
-  `BlockStateModelPart`s and a `RenderType`.
+- `SubmitNodeCollector#submitItem(...)` 用于提交物品四边形（`ItemQuads`），`StarItemModelRenderer` 就是这么做的；
+- `SubmitNodeCollector#submitCustomGeometry(...)` 用于提交任意顶点数据；
+- 如果你已经有烘焙好的 `BlockStateModelPart` 和 `RenderType`，则使用 `SubmitNodeCollector#submitBlockModel(...)`。
 
-Keep the shader's light/overlay inputs consistent with the values passed to
-`SpecialBlockRenderer#submit`. The manager supplies packed world light and
-`OverlayTexture.NO_OVERLAY`.
+让着色器的光照/叠加层输入与传给 `SpecialBlockRenderer#submit` 的值保持一致。管理器提供打包的世界光照和 `OverlayTexture.NO_OVERLAY`。
 
-## Limitations
+## 限制
 
-- **Radius:** blocks are found within `SCAN_RADIUS` (64 blocks) of the player.
-  Increase the constant if needed. The scan never loads chunks; it only sees
-  chunks already loaded by the client.
-- **Refresh rate:** a full scan runs every `SCAN_INTERVAL_TICKS` (20 ticks,
-  about one second). Cached entries are pruned every tick, so unloading,
-  breaking, or replacing a block disappears immediately. Newly placed blocks
-  appear on the next full scan.
-- **No per-face culling:** every tracked block submits its full model. There is
-  no neighbour occlusion or per-face visibility test. Dense fields of special
-  blocks cost linearly in submissions.
-- **No frustum culling yet:** the camera render state contains a cull frustum,
-  but this implementation deliberately keeps the first version simple. Add a
-  `CameraRenderState#cullFrustum.isVisible(AABB)` check in `render` if needed.
-- **Lighting is approximate:** block light comes from
-  `LightCoordsUtil#getLightCoords(level, pos)`. For solid-render blocks the
-  helper takes the maximum of the block's own light and its six neighbours,
-  because an opaque full cube stores zero at its own position. This is not
-  per-face or smooth lighting. If exact vanilla face lighting matters, bake a
-  block model and submit `BlockStateModelPart`s with per-face light instead.
-- **Static positions only:** the tracker keys on real `BlockPos`. It does not
-  follow pistons, moving blocks, or a physics/sublevel rigid transform. For a
-  moving structure, submit from that structure's own renderer.
-- **Star depth is item-path depth:** a star block inherits the item renderer's
-  two-pass design (real model pass + depth-tested, non-depth-writing overlay).
-  RenderPearl has no stencil, so the real model's depth buffer is the
-  silhouette mask. This is correct for standard cutout/translucent item
-  render types. A custom special model that uses a render type which does not
-  write depth loses that mask; see the limitations in
-  `07-rendering-textures/item-special-rendering.md`.
-- **Improved transparency:** translucent star quads need the item renderer's
-  OIT pipeline set. `ItemModelBlockRenderer` itself does not add OIT support;
-  it relies on the special model's render types being OIT-complete.
-- **Upper bound:** `MAX_TRACKED_BLOCKS` (8192) prevents unbounded growth. Once
-  reached, further blocks are ignored until the cache shrinks.
-- **No block-entity data:** the context exposes only the block state. If a
-  renderer needs block-entity data, it can look it up itself, but that
-  reintroduces a block-entity dependency and is not the intended path.
-- **Client-only:** the scanner and `SubmitNodeCollector` code must only run on
-  the client. The package is not referenced by common/server code.
+- **半径：** 只在玩家周围 `SCAN_RADIUS`（64 格）范围内查找方块。如有需要可增大该常量。扫描从不加载区块；它只能看到客户端已经加载的区块。
+- **刷新频率：** 每 `SCAN_INTERVAL_TICKS`（20 刻，约一秒）执行一次完整扫描。缓存条目每刻都会被清理，因此卸载、破坏或替换方块会立即消失。新放置的方块会在下一次完整扫描时出现。
+- **无逐面剔除：** 每个被跟踪的方块都会提交其完整模型。没有邻接遮挡或逐面可见性测试。密集的特殊方块区域的提交开销呈线性增长。
+- **暂无视锥剔除：** 相机渲染状态包含剔除视锥，但本实现有意让第一版保持简单。如有需要，在 `render` 中添加 `CameraRenderState#cullFrustum.isVisible(AABB)` 检查。
+- **光照是近似值：** 方块光照来自 `LightCoordsUtil#getLightCoords(level, pos)`。对于实心渲染方块，该辅助方法会取方块自身光照与其六个邻居中的最大值，因为不透明完整立方体在自身位置存储的光照为零。这不是逐面或平滑光照。如果精确的原版面光照很重要，请烘焙方块模型并提交带逐面光照的 `BlockStateModelPart`。
+- **仅支持静态位置：** 跟踪器以真实的 `BlockPos` 为键。它不跟随活塞、移动方块或物理/子层级刚体变换。对于移动的结构，请从该结构自己的渲染器提交。
+- **星星深度来自物品路径：** 星星方块继承物品渲染器的两遍设计（真实模型遍 + 带深度测试、不写深度的叠加层）。RenderPearl 没有模板缓冲，因此真实模型的深度缓冲就是轮廓遮罩。这对标准 cutout/半透明物品渲染类型是正确的。使用不写深度的渲染类型的自定义特殊模型会失去该遮罩；参见 `07-rendering-textures/item-special-rendering.md` 中的限制。
+- **改进的透明效果：** 半透明星星四边形需要物品渲染器的 OIT 管线集。`ItemModelBlockRenderer` 本身不添加 OIT 支持；它依赖于特殊模型的渲染类型具备完整的 OIT 支持。
+- **上限：** `MAX_TRACKED_BLOCKS`（8192）防止无界增长。一旦达到上限，后续方块将被忽略，直到缓存缩小。
+- **无方块实体数据：** 上下文只暴露方块状态。如果渲染器需要方块实体数据，可以自行查找，但这会重新引入方块实体依赖，并非预期路径。
+- **仅客户端：** 扫描器和 `SubmitNodeCollector` 代码必须只在客户端运行。common/server 代码不引用该包。
 
-## Threading and lifecycle
+## 线程与生命周期
 
-- The scanner runs from `ClientTickEvents.END_CLIENT_TICK`.
-- The cache is a `ConcurrentHashMap` of immutable keys and values. The render
-  thread iterates it without locking; a concurrent scan cannot corrupt the
-  iteration.
-- The cache is cleared automatically when `Minecraft#level` changes (including
-  world/dimension changes). `SpecialBlockRenderManager.clear()` is also public
-  for diagnostics.
-- `ItemModelBlockRenderer`'s `ItemStackRenderState` is render-thread state.
-  Do not call `submit` from another thread.
-- The manager skips submission when there is no level, no cached blocks, or no
-  registered renderers.
+- 扫描器从 `ClientTickEvents.END_CLIENT_TICK` 运行。
+- 缓存是 `ConcurrentHashMap`，键和值均不可变。渲染线程在无锁的情况下迭代它；并发扫描不会破坏迭代。
+- 当 `Minecraft#level` 变化时（包括世界/维度变化），缓存会自动清空。`SpecialBlockRenderManager.clear()` 也为诊断目的公开。
+- `ItemModelBlockRenderer` 的 `ItemStackRenderState` 是渲染线程状态。不要从其他线程调用 `submit`。
+- 当没有关卡、没有缓存方块或没有已注册渲染器时，管理器会跳过提交。
 
-## 26.3 API notes
+## 26.3 API 说明
 
-- `LightCoordsUtil` is `net.minecraft.util.LightCoordsUtil` (common jar).
-  `getLightCoords(BlockAndLightGetter, BlockPos)` and `max(int, int)` are used
-  here. `BlockState#isSolidRender()` is the no-argument form in 26.3.
-- `ItemModelResolver#updateForNonLiving` requires an `Entity`; a `LocalPlayer`
-  is used. `updateForTopItem` is the alternative if you have a `Level`,
-  `ItemOwner`, and seed.
-- `ItemStackRenderState#submit` has the 26.3 five-argument signature
-  `(PoseStack, SubmitNodeCollector, int light, int overlay, int outlineColor)`.
-- `ClientChunkCache#getChunkNow(int, int)` returns a nullable `LevelChunk` and
-  never forces a load. `ChunkAccess#findBlocks` uses
-  `LevelChunkSection#maybeHas` to skip sections whose palette cannot contain a
-  registered block.
-- `LevelRenderContext#poseStack()` is nullable in the Fabric API, but Fabric's
-  `LevelRendererMixin` installs the identity `PoseStack` created at the start of
-  `submitFeatures` before `BEFORE_GIZMOS` runs. The collector is the level's
-  `SubmitNodeStorage`.
-- Fabric injects `BEFORE_GIZMOS` in the middle of `submitFeatures`, before gizmo
-  finalisation. `COLLECT_SUBMITS` is the documented generic hook for adding
-  submit nodes (injected at the return of `submitFeatures`). Both use the same
-  collector and can submit item/block geometry; if a future Fabric version
-  changes `BEFORE_GIZMOS`, switch the registration in
-  `SpecialBlockRenderManager` to `COLLECT_SUBMITS` without changing renderers.
-- Camera-relative submission uses
-  `LevelRenderState#cameraRenderState.pos` (the frame's render camera), with
-  `Minecraft#gameRenderer.mainCamera().position()` only as a fallback. This is
-  the same convention as vanilla entity submission: the event pose stack is
-  identity and geometry is translated by `blockPos - cameraPos`.
+- `LightCoordsUtil` 是 `net.minecraft.util.LightCoordsUtil`（common jar）。此处使用了 `getLightCoords(BlockAndLightGetter, BlockPos)` 和 `max(int, int)`。在 26.3 中，`BlockState#isSolidRender()` 是无参数形式。
+- `ItemModelResolver#updateForNonLiving` 需要一个 `Entity`；这里使用的是 `LocalPlayer`。如果你有 `Level`、`ItemOwner` 和种子，`updateForTopItem` 是替代方案。
+- `ItemStackRenderState#submit` 在 26.3 中的签名是五参数形式 `(PoseStack, SubmitNodeCollector, int light, int overlay, int outlineColor)`。
+- `ClientChunkCache#getChunkNow(int, int)` 返回可为空的 `LevelChunk`，且从不强制加载。`ChunkAccess#findBlocks` 使用 `LevelChunkSection#maybeHas` 跳过调色板不可能包含已注册方块的区段。
+- 在 Fabric API 中，`LevelRenderContext#poseStack()` 可为空，但 Fabric 的 `LevelRendererMixin` 会在 `BEFORE_GIZMOS` 运行之前安装 `submitFeatures` 开始时创建的单位 `PoseStack`。收集器是关卡的 `SubmitNodeStorage`。
+- Fabric 在 `submitFeatures` 中间、gizmo 最终化之前注入 `BEFORE_GIZMOS`。`COLLECT_SUBMITS` 是文档中用于添加提交节点的通用钩子（在 `submitFeatures` 返回时注入）。两者使用相同的收集器，都能提交物品/方块几何体；如果未来的 Fabric 版本改变了 `BEFORE_GIZMOS`，只需将 `SpecialBlockRenderManager` 中的注册切换到 `COLLECT_SUBMITS`，而无需更改渲染器。
+- 相机相对提交使用 `LevelRenderState#cameraRenderState.pos`（该帧的渲染相机），仅在回退时使用 `Minecraft#gameRenderer.mainCamera().position()`。这与原版实体提交约定相同：事件姿态栈是单位矩阵，几何体通过 `blockPos - cameraPos` 平移。

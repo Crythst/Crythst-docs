@@ -1,58 +1,47 @@
-# Structure block-entity rendering
+# 结构方块实体渲染
 
-Status: singleplayer implementation. Multiplayer block-entity NBT sync is still
-incomplete.
+状态：单人游戏实现。多人游戏方块实体 NBT 同步仍不完整。
 
-## Why a separate pass is required
+## 为什么需要单独的渲染阶段
 
-`BatchedStructureRenderer` draws baked block models only. Vanilla blocks such
-as signs, banners, skulls, beds, chests, shulker boxes, bells and moving pistons
-either have no block model or require a `BlockEntityRenderer` for their visible
-geometry or data.
+`BatchedStructureRenderer` 只绘制烘焙的方块模型。原版方块
+（如告示牌、旗帜、头颅、床、箱子、潜影盒、钟和移动活塞）
+要么没有方块模型，要么需要 `BlockEntityRenderer` 来呈现其可见
+几何体或数据。
 
-`StructureBlockSnapshots` now carries:
+`StructureBlockSnapshots` 现在携带：
 
-- the copied block-state grid;
-- structure-local block-entity NBT (`StructureBlockEntityData`);
-- `moving_piston` moved state/progress/direction entries;
-- a block-entity revision so snapshots rebuild when inventories/sign text/etc.
-  change, not only when blocks change.
+- 复制后的方块状态网格；
+- 结构局部方块实体 NBT（`StructureBlockEntityData`）；
+- `moving_piston` 的移动状态/进度/方向条目；
+- 方块实体修订号，使得当物品栏/告示牌文本等变化时快照会重建，而不仅仅是方块变化时。
 
-`PhysicsStructure.blockEntityRevision()` is bumped whenever the auxiliary
-block-entity mirror writes new NBT.
+每当辅助方块实体镜像写入新 NBT 时，`PhysicsStructure.blockEntityRevision()` 都会递增。
 
-## Vanilla block-entity pass
+## 原版方块实体渲染阶段
 
-`client.render.structure.blockentity.StructureBlockEntityRenderer`:
+`client.render.structure.blockentity.StructureBlockEntityRenderer`：
 
-1. Reads the structure snapshot for each rendered body.
-2. Recreates a client-side `BlockEntity` with
-   `BlockEntity.loadStatic(localWorldPos, state, nbt, registryAccess)`.
-3. Extracts the vanilla `BlockEntityRenderState` through
-   `BlockEntityRenderDispatcher`.
-4. Submits it with `StructureOutlineTransform.cameraRelativeMatrix`, so the
-   BER model follows the structure rotation and `blockScale`.
+1. 为每个被渲染的物理体读取结构快照。
+2. 使用
+   `BlockEntity.loadStatic(localWorldPos, state, nbt, registryAccess)` 重建客户端侧 `BlockEntity`。
+3. 通过
+   `BlockEntityRenderDispatcher` 提取原版 `BlockEntityRenderState`。
+4. 使用 `StructureOutlineTransform.cameraRelativeMatrix` 提交它，使
+   BER 模型跟随结构旋转和 `blockScale`。
 
-Vanilla renderers therefore keep their own models, item stacks, sign text,
-banner patterns, skull profiles and shulker colors.
+因此，原版渲染器会保留它们自己的模型、物品堆叠、告示牌文本、旗帜图案、头颅配置和潜影盒颜色。
 
-## Moving pistons
+## 移动活塞
 
-`StructureMovingBlockRenderer` uses
-`SubmitNodeCollector#submitMovingBlock`. The snapshot stores the moved
-`blockState`, `progress`, `facing`, `extending` and `source` from the
-`PistonMovingBlockEntity`. The offset follows vanilla
-`getExtendedProgress`: extending moves from `-1` to `0`, retracting from `+1`
-to `0`. Moving blocks are not baked into the static section mesh.
+`StructureMovingBlockRenderer` 使用
+`SubmitNodeCollector#submitMovingBlock`。快照存储来自
+`PistonMovingBlockEntity` 的移动 `blockState`、`progress`、`facing`、`extending` 和 `source`。偏移遵循原版
+`getExtendedProgress`：伸出时从 `-1` 移动到 `0`，收回时从 `+1`
+移动到 `0`。移动方块不会被烘焙到静态 section 网格中。
 
-## Limitations
+## 限制
 
-- Singleplayer/integrated server only; remote clients do not receive structure
-  block-entity NBT yet.
-- `BlockEntityRenderDispatcher` extracts against the host `ClientLevel` at the
-  projected world position. A BER that queries neighbouring real blocks (for
-  example double-chest connectivity) may see air instead of the structure
-  neighbour.
-- Per-frame synthetic `BlockEntity` creation is cached per snapshot revision;
-  modded BEs that assume a fully consistent `Level` may still fail. Exceptions
-  skip that entity instead of breaking the frame.
+- 仅限单人游戏/集成服务器；远程客户端尚不会接收结构方块实体 NBT。
+- `BlockEntityRenderDispatcher` 会在投影后的世界位置处针对宿主 `ClientLevel` 提取。查询相邻真实方块的 BER（例如双箱连接）可能会看到空气，而不是结构中的邻居。
+- 每帧合成 `BlockEntity` 的创建会按快照修订号缓存；假设 `Level` 完全一致的模组 BE 仍可能失败。异常会跳过该实体，而不会破坏该帧。

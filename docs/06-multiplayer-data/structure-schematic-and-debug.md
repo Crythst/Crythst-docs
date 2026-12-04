@@ -1,16 +1,15 @@
-# Schematic context and force debug rendering
+# Schematic 上下文与强制调试渲染
 
-This document covers two additive APIs:
+本文档涵盖两个附加 API：
 
-- `io.mikaple.crythst.api.schematic` — decode vanilla structure NBT or a
-  Crythst volume into a `StructureDef`/`PhysicsStructure` without touching the
-  host world.
-- `crythst:physics_forces` — a bounded F3 + F6 debug layer for per-structure
-  force totals and force groups.
+- `io.mikaple.crythst.api.schematic` —— 将原版结构 NBT 或 Crythst 体积解码为
+  `StructureDef`/`PhysicsStructure`，而无需接触宿主世界。
+- `crythst:physics_forces` —— 一个受限制的 F3 + F6 调试层，用于显示每个结构的
+  力总计和力组。
 
 ## Schematic API
 
-### Loading
+### 加载
 
 ```java
 CompoundTag tag = NbtIo.readCompressed(path, NbtAccounter.unlimitedHeap());
@@ -26,58 +25,52 @@ StructureDef definition = schematic.toStructureDef(
 PhysicsStructure structure = schematic.instantiate(physics, options);
 ```
 
-`Schematic.instantiate` calls `LevelPhysics.createStructure`, so the blocks
-exist only in the physics volume and the auxiliary ticking level. The host
-level is never modified into a plot/region. This is different from
-`StructureAssembly`, which captures and removes real world blocks.
+`Schematic.instantiate` 会调用 `LevelPhysics.createStructure`，因此方块只存在于
+物理体积和辅助 tick 世界中。宿主世界绝不会被修改成地块/区域。这与
+`StructureAssembly` 不同，后者会捕获并移除真实世界方块。
 
-`SchematicOptions` controls:
+`SchematicOptions` 控制：
 
-| Field | Default | Meaning |
+| 字段 | 默认值 | 含义 |
 | --- | --- | --- |
-| `pose` | identity | structure-local metres → world space |
-| `blockScale` | `1.0` | metres per voxel |
-| `type` | `DYNAMIC` | rigid-body type |
-| `material` | default material | fallback surface material |
-| `massScale` | `1.0` | collider mass multiplier |
-| `linearDamping` / `angularDamping` | `0` | body damping |
-| `ccd` | `false` | continuous collision detection |
-| `attachBlockEntities` | `true` | reattach decoded block-entity NBT |
+| `pose` | 单位 | 结构局部米 → 世界空间 |
+| `blockScale` | `1.0` | 每体素米数 |
+| `type` | `DYNAMIC` | 刚体类型 |
+| `material` | 默认材质 | 回退表面材质 |
+| `massScale` | `1.0` | 碰撞体质量乘数 |
+| `linearDamping` / `angularDamping` | `0` | 物理体阻尼 |
+| `ccd` | `false` | 连续碰撞检测 |
+| `attachBlockEntities` | `true` | 重新附加解码的方块实体 NBT |
 
-Convenience overloads exist for an identity pose, a pose alone, and a pose plus
-block scale.
+对于单位姿态、仅姿态以及姿态加方块缩放，存在便捷重载。
 
-### Exposed data
+### 暴露的数据
 
-`Schematic` exposes:
+`Schematic` 暴露：
 
-- `format()` — `VANILLA_STRUCTURE` or `CRYTHST_VOLUME`.
-- `bounds()`, `sizeX()`, `sizeY()`, `sizeZ()`.
-- `volume()` — a `SchematicVolume` implementing `StatefulVoxelVolume`.
-- `palette()` — distinct block states in first-seen order.
-- `nonAirBlockCount()` and `solidBlockCount()`.
-- `blockStateAt(x, y, z)`.
-- `blockEntities()` — defensive copy keyed by structure-local voxel relative to
-  the volume minimum.
-- `dataVersion()`.
+- `format()` —— `VANILLA_STRUCTURE` 或 `CRYTHST_VOLUME`。
+- `bounds()`、`sizeX()`、`sizeY()`、`sizeZ()`。
+- `volume()` —— 一个实现 `StatefulVoxelVolume` 的 `SchematicVolume`。
+- `palette()` —— 按首次出现顺序排列的不同方块状态。
+- `nonAirBlockCount()` 和 `solidBlockCount()`。
+- `blockStateAt(x, y, z)`。
+- `blockEntities()` —— 以相对于体积最小值的结构局部体素为键的防御性副本。
+- `dataVersion()`。
 
-`SchematicVolume` keeps solidity, per-cell mass, material and block state
-separately. Non-solid stateful blocks such as redstone wire, torches, buttons
-and fluids stay in the volume and are copied into the auxiliary ticking level,
-but do not participate in the collider. Solid detection is the same rule used
-for assembly: a full collision shape or a non-empty partial shape (stairs,
-slabs, fences, ...).
+`SchematicVolume` 分别保存实心性、每单元质量、材质和方块状态。红石线、火把、
+按钮和流体等非实心有状态方块会保留在体积中并被复制到辅助 tick 世界，但不参与
+碰撞体。实心检测使用与装配相同的规则：完整碰撞形状或非空的部分形状（楼梯、
+台阶、栅栏等）。
 
-Block-entity NBT is stored in `StructureBlockEntityData` and passed to
-`LevelPhysics.applyBlockEntities` during instantiation. A chest, furnace,
-hopper, sign or modded block entity therefore keeps its contents and state when
-the auxiliary level is enabled.
+方块实体 NBT 存储在 `StructureBlockEntityData` 中，并在实例化期间传递给
+`LevelPhysics.applyBlockEntities`。因此，当辅助世界启用时，箱子、熔炉、漏斗、
+告示牌或模组方块实体会保留其内容和状态。
 
-### Supported formats
+### 支持的格式
 
-#### Vanilla structure NBT
+#### 原版结构 NBT
 
-Read fields:
+读取的字段：
 
 ```text
 DataVersion      optional int
@@ -91,15 +84,14 @@ blocks           list:
 entities         ignored
 ```
 
-This is the format produced by vanilla structure blocks and most template
-datasets. `Schematic.toTag()` writes the same shape after normalising the
-volume to a zero-based bounding box, so a loaded schematic can be saved and read
-again.
+这是由原版结构方块和大多数模板数据集生成的格式。`Schematic.toTag()` 会在将体积
+规范化到基于零的包围盒之后写出相同结构，因此加载的 schematic 可以保存并再次
+读取。
 
-#### Crythst volume NBT
+#### Crythst 体积 NBT
 
-A tag containing both `Bounds` and `Solid` is decoded through
-`SavedStructureVolume.fromTag`. The existing Crythst layout is reused:
+同时包含 `Bounds` 和 `Solid` 的标签会通过 `SavedStructureVolume.fromTag` 解码。
+复用了现有的 Crythst 布局：
 
 ```text
 Bounds            int[6]
@@ -112,127 +104,110 @@ StatePalette      list<compound>      optional
 StateIndex        int[]               optional
 ```
 
-This is the format written by `SavedStructureVolume.toTag()`. It is useful for
-small hand-authored/test volumes and for schematics already exported by
-Crythst. It has no block-entity table; use vanilla structure NBT when block
-entities matter.
+这是由 `SavedStructureVolume.toTag()` 写出的格式。它适用于小型手写/测试体积以及
+已经由 Crythst 导出的 schematic。它没有方块实体表；当方块实体很重要时，请使用
+原版结构 NBT。
 
-### Limits
+### 限制
 
-`SchematicLimits.DEFAULT` is:
+`SchematicLimits.DEFAULT` 为：
 
-| Limit | Value |
+| 限制 | 值 |
 | --- | --- |
-| each axis | 1024 |
-| dense cells | 4,000,000 |
-| non-air blocks | 1,000,000 |
-| compressed NBT heap | 64 MiB |
+| 每个轴 | 1024 |
+| 密集单元 | 4,000,000 |
+| 非空气方块 | 1,000,000 |
+| 压缩 NBT 堆 | 64 MiB |
 
-`SchematicLimits.validateBounds` runs before the dense arrays are allocated, so
-a malicious `size[3]` cannot force a huge allocation. The NBT quota bounds the
-compressed reader as well. Pass a custom `SchematicLimits` to `load` or
-`loadCompressed` to tighten or relax the limits.
+`SchematicLimits.validateBounds` 会在分配密集数组之前运行，因此恶意的 `size[3]`
+无法强制进行巨大分配。NBT 配额也会限制压缩读取器。向 `load` 或
+`loadCompressed` 传入自定义 `SchematicLimits` 可以收紧或放宽限制。
 
-### Unsupported / ignored input
+### 不支持 / 忽略的输入
 
-- **Sponge schematic v2/v3** (`BlockData`, `Palette`, `Width`/`Height`/`Length`)
-  is explicitly rejected with a `SchematicException`; it is not silently
-  misread as vanilla structure NBT.
-- **Entities** in vanilla `entities` tags are ignored. Crythst structures have
-  no entity container; entity projection is a gameplay feature of the auxiliary
-  level, not a schematic import feature.
-- **Multiple palettes** in vanilla `palettes` are accepted but only the first
-  palette is used.
-- **DataFixerUpper migration** is not applied. A schematic from a very old
-  Minecraft version with renamed blocks/states may fail to resolve its palette;
-  convert it with vanilla tools first.
-- **Structure processors, jigsaw metadata and loot tables** are not run. The
-  raw palette states and raw block-entity NBT are preserved.
-- The loader requires a block registry lookup (`HolderGetter<Block>`); there is
-  no hard-coded block table.
+- **Sponge schematic v2/v3**（`BlockData`、`Palette`、`Width`/`Height`/`Length`）
+  会被显式拒绝并抛出 `SchematicException`；它不会被静默误读为原版结构 NBT。
+- 原版 `entities` 标签中的**实体**会被忽略。Crythst 结构没有实体容器；实体投影
+  是辅助世界的玩法功能，而不是 schematic 导入功能。
+- 原版 `palettes` 中的**多个调色板**会被接受，但只使用第一个调色板。
+- **不应用 DataFixerUpper 迁移。** 来自非常旧 Minecraft 版本、带有重命名方块/
+  状态的 schematic 可能无法解析其调色板；请先用原版工具转换。
+- **不运行结构处理器、拼图元数据和战利品表。** 原始调色板状态和原始方块实体
+  NBT 会被保留。
+- 加载器需要方块注册表查找（`HolderGetter<Block>`）；没有硬编码的方块表。
 
-## Force debug layer
+## 力调试层
 
-### Enabling
+### 启用
 
-The new entry is:
+新条目为：
 
 ```text
 F3 + F6 → Debug Renderers → crythst:physics_forces
 ```
 
-It is a `RENDERER` entry with no profile assignment, so it defaults to `NEVER`.
-The `crythst:physics` master entry also enables it. Individual Crythst layers
-now add the shared debug renderer without requiring the master entry.
+它是一个未分配配置文件的 `RENDERER` 条目，因此默认为 `NEVER`。
+`crythst:physics` 主条目也会启用它。各个 Crythst 层现在会添加共享调试渲染器，
+而无需主条目。
 
-Singleplayer only, like the other `crythst:physics*` layers: the data comes from
-the integrated server through `ClientPhysicsView`.
+与其他 `crythst:physics*` 层一样，仅限单人：数据通过 `ClientPhysicsView` 来自
+集成服务器。
 
-### What it draws
+### 绘制内容
 
-For each structure, starting at its world-space centre of mass:
+对于每个结构，从其世界空间质心开始：
 
-- **Total force arrow** in warm yellow. Length is a bounded, monotonic function
-  of `ForceTotals.forceMagnitude()`; 20 kN maps to half of the 3 m maximum, and
-  the length never reaches the maximum.
-- **Force-group arrows** in each `ForceGroup`'s colour. Groups start slightly
-  offset vertically so coincident contributions remain visible. Up to eight
-  groups per structure are drawn.
-- **Billboard labels**:
+- **总力箭头**，暖黄色。长度是 `ForceTotals.forceMagnitude()` 的有界单调函数；
+  20 kN 映射到 3 m 最大值的一半，长度永远不会达到最大值。
+- **力组箭头**，使用每个 `ForceGroup` 的颜色。各力组在垂直方向上略微偏移，使
+  重合的贡献仍然可见。每个结构最多绘制八个力组。
+- **公告牌标签**：
 
   ```text
   crythst #<body id>  F <force>  |T| <torque>  m <mass>
   <group label>: F <force>  |T| <torque>
   ```
 
-  Force uses `N`, `kN`, `MN`; torque uses `N·m`, `kN·m`, `MN·m`; mass uses
-  `kg`, `t`, `kt`.
+  力使用 `N`、`kN`、`MN`；力矩使用 `N·m`、`kN·m`、`MN·m`；质量使用 `kg`、`t`、
+  `kt`。
 
-The values are world-space newtons and newton-metres, recorded before the
-substep accumulator is converted to an impulse. Torque is shown as text only.
-The structure's own mass is obtained with `StructureMassTracker` on the server
-thread when the snapshot is published; the renderer never calls
-`StructureMassTracker` itself.
+这些值是世界空间中的牛顿和牛顿米，记录于子步累加器转换为冲量之前。力矩仅以
+文本显示。结构自身的质量在快照发布时由服务端线程上的 `StructureMassTracker`
+获取；渲染器本身从不调用 `StructureMassTracker`。
 
-### Bounds and data flow
+### 范围与数据流
 
-`LevelPhysics` publishes at most 64 `ForceDebugSnapshot`s per tick. A snapshot
-contains the body id, collider mass, structure origin, world centre of mass and
-the latest immutable `ForceTotals`. The renderer further caps a frame at 64
-structures, 256 arrows and 3 group labels per structure. There is no logging on
-the render path and no contact-capture change.
+`LevelPhysics` 每个 tick 最多发布 64 个 `ForceDebugSnapshot`。一个快照包含物理体
+id、碰撞体质量、结构原点、世界质心以及最新的不可变 `ForceTotals`。渲染器进一步
+将一帧限制为 64 个结构、256 个箭头以及每个结构 3 个力组标签。渲染路径上没有
+日志记录，也没有接触捕获更改。
 
-The layer is read-only: it never mutates a body, pose, collider or force group.
+该层是只读的：它从不修改物理体、姿态、碰撞体或力组。
 
-## Tests
+## 测试
 
-- `src/test/java/io/mikaple/crythst/api/schematic/SchematicTest.java` covers
-  vanilla structure decoding, stateful non-solid blocks, block-entity
-  preservation/defensive copies, vanilla NBT round-trip, pose/scale options,
-  size/block limits, Crythst volume decoding and Sponge rejection.
+- `src/test/java/io/mikaple/crythst/api/schematic/SchematicTest.java` 覆盖原版
+  结构解码、有状态非实心方块、方块实体保留/防御性副本、原版 NBT 往返、姿态/
+  缩放选项、尺寸/方块限制、Crythst 体积解码以及 Sponge 拒绝。
 - `src/test/java/io/mikaple/crythst/client/render/debug/ForceDebugOverlayTest.java`
-  covers bounded/monotonic arrow scaling, direction-preserving vector scaling,
-  force/torque/mass labels, group labels and immutable snapshot copies.
+  覆盖有界/单调箭头缩放、保持方向的向量缩放、力/力矩/质量标签、力组标签以及不可
+  变快照副本。
 
-Run them with:
+使用以下命令运行它们：
 
 ```text
 ./gradlew test --tests 'io.mikaple.crythst.api.schematic.*' \
     --tests 'io.mikaple.crythst.client.render.debug.*'
 ```
 
-## Remaining limits
+## 剩余限制
 
-- No Sponge schematic import (v2/v3), no world-edit `.schem`.
-- No DataFixerUpper migration for old `DataVersion`s.
-- Only the first vanilla palette is used; structure processors and entity
-  projection from `entities` are not applied.
-- Block entities are reattached only when the auxiliary ticking level is
-  available. With `subLevelEnabled = false`, the NBT remains in
-  `StructureBlockEntityData` for a later save but the live block entity does not
-  tick.
-- The force layer is singleplayer-only because the client has no local physics
-  world on dedicated servers. A network-synced force channel would be required
-  to show it in multiplayer.
-- Contacts still require explicit `PhysicsWorld#setDebugContactCapture(true)`;
-  this change does not enable contact capture automatically.
+- 不支持 Sponge schematic 导入（v2/v3），也不支持 world-edit `.schem`。
+- 不对旧 `DataVersion` 进行 DataFixerUpper 迁移。
+- 只使用第一个原版调色板；不应用结构处理器和来自 `entities` 的实体投影。
+- 仅当辅助 tick 世界可用时才重新附加方块实体。当 `subLevelEnabled = false` 时，
+  NBT 会保留在 `StructureBlockEntityData` 中供以后保存，但实时方块实体不会 tick。
+- 力层仅限单人，因为在专用服务器上客户端没有本地物理世界。要在多人中显示它，
+  需要网络同步的力通道。
+- 接触仍需要显式调用 `PhysicsWorld#setDebugContactCapture(true)`；此更改不会自动
+  启用接触捕获。

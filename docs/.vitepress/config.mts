@@ -18,6 +18,7 @@ export default defineConfig({
     logo: '/logo.svg',
     siteTitle: 'Crythst 文档',
     nav: [
+      { text: '首页', link: '/' },
       { text: '指南', items: [
         { text: '导入与运行', link: '/00-import/' },
         { text: '基础', link: '/01-basics/' },
@@ -32,6 +33,10 @@ export default defineConfig({
         { text: '许可证与审计', link: '/10-license/' },
       ] },
       { text: 'API', link: '/09-advanced/api' },
+      { text: '参与贡献', link: 'https://github.com/Crythst/Crythst-docs' },
+      { text: '26.3', items: [
+        { text: 'Fabric 26.3', link: '/' }
+      ] },
       { text: 'GitHub', link: 'https://github.com/Crythst/Crythst-docs' }
     ],
     sidebar: {
@@ -69,7 +74,7 @@ export default defineConfig({
       '/04-world-logic/': [
         { text: '世界逻辑', items: [
           { text: '世界逻辑总览', link: '/04-world-logic/structure-world-logic' },
-          { text: 'Void Level tick', link: '/04-world-logic/void-level-ticking' },
+          { text: '辅助 void level tick', link: '/04-world-logic/void-level-ticking' },
           { text: '边界逻辑', link: '/04-world-logic/structure-boundary-logic' },
           { text: '结构分裂', link: '/04-world-logic/structure-splitting' },
           { text: '实体投影', link: '/04-world-logic/structure-entity-projection' },
@@ -89,7 +94,7 @@ export default defineConfig({
         { text: '多人同步与数据', items: [
           { text: '结构同步', link: '/06-multiplayer-data/multiplayer-sync' },
           { text: '方块实体同步', link: '/06-multiplayer-data/multiplayer-block-entities' },
-          { text: 'Schematic 与调试', link: '/06-multiplayer-data/structure-schematic-and-debug' },
+          { text: '结构蓝图与调试', link: '/06-multiplayer-data/structure-schematic-and-debug' },
         ] }
       ],
       '/07-rendering-textures/': [
@@ -115,7 +120,7 @@ export default defineConfig({
           { text: '架构说明', link: '/09-advanced/architecture' },
           { text: '公开 API', link: '/09-advanced/api' },
           { text: 'API 配方', link: '/09-advanced/api-cookbook' },
-          { text: 'StructureLevelView', link: '/09-advanced/structure-level-view-design' },
+          { text: 'StructureLevelView 设计', link: '/09-advanced/structure-level-view-design' },
           { text: 'Create 兼容', link: '/09-advanced/create-compatibility' },
         ] }
       ],

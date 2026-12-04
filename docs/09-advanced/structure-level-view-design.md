@@ -1,30 +1,28 @@
-# StructureLevelView design and implementation
+# StructureLevelView 设计与实现
 
-Status: **implemented (P2, lightweight view plus entities/metadata/chunks)**.
-A full `Level` subclass, AI / pathfinding integration and the host↔structure
-neighbour graph are deferred.
+状态：**已实现（P2，轻量级视图外加实体/元数据/区块）**。
+完整的 `Level` 子类、AI / 寻路集成以及宿主↔结构
+邻接图均推迟。
 
-The original design targeted Sable/CA compatibility. This document now records
-the concrete implementation and its boundaries.
+原始设计面向 Sable/CA 兼容。本文档现在记录
+具体实现及其边界。
 
-## Problem
+## 问题
 
-Sable's `SubLevel` is used by Create Aeronautics as a **Level**: block/fluid/block
-entity access, block writes, particles, sounds, chunk/registry access, entity
-spawning, and plot-local coordinates. Crythst structures are world-space rigid
-bodies with an auxiliary void `ServerLevel` that stores a remapped copy of the
-blocks for ticking. That copy is an implementation detail, not a usable per-
-structure `Level`.
+Sable 的 `SubLevel` 被 Create Aeronautics 当作 **Level** 使用：方块/流体/方块
+实体访问、方块写入、粒子、声音、区块/注册表访问、实体
+生成以及地块局部坐标。Crythst 结构是世界空间中的刚体，
+带有一个辅助虚空 `ServerLevel`，其中存储了用于 tick 的重映射方块副本。
+该副本是实现细节，而非可用的按结构 `Level`。
 
-`StructureLevelView` presents one structure as a level-like object by mapping
-its local voxels onto the per-structure region of that auxiliary void level.
-The region base offset stays internal; game logic runs against the void level,
-and writes are mirrored back to the structure volume through the P0 edit
-propagation pass.
+`StructureLevelView` 通过将结构的局部体素映射到该辅助虚空 level 中
+按结构划分的区域，把单个结构呈现为类似 level 的对象。
+区域基准偏移保持内部；游戏逻辑针对虚空 level 运行，
+写入则通过 P0 编辑传播阶段镜像回结构体积。
 
-## Public API
+## 公共 API
 
-Package: `io.mikaple.crythst.api.sublevel.view`
+包：`io.mikaple.crythst.api.sublevel.view`
 
 ```java
 public interface StructureLevelView {
@@ -97,7 +95,7 @@ public interface StructureLevelView {
 }
 ```
 
-`StructureLevelViews` is the factory/lifecycle surface:
+`StructureLevelViews` 是工厂/生命周期接口：
 
 ```java
 StructureLevelView view = StructureLevelViews.of(container, bodyId); // server or client
@@ -108,17 +106,17 @@ StructureLevelView view = StructureLevelViews.snapshot(networkSnapshot, level);
 long epoch = StructureLevelViews.epoch(structure);
 ```
 
-`StructureContainer.view(long bodyId)` is the recommended entry point:
+`StructureContainer.view(long bodyId)` 是推荐的入口点：
 
 ```java
 StructureLevelView view = container.view(bodyId);
 BlockState state = view.getBlockState(new BlockPos(x, y, z));
 ```
 
-`CrythstApi.view(container, bodyId)` and `CrythstApi.view(structure)` forward to
-the same factories.
+`CrythstApi.view(container, bodyId)` 与 `CrythstApi.view(structure)` 转发到
+相同的工厂。
 
-`StructureOperationTarget` is the native hook:
+`StructureOperationTarget` 是原生钩子：
 
 ```java
 StructureOperationTarget target = view.operationTarget(localPos);
@@ -132,165 +130,163 @@ serverPlayerGameMode.useItemOn(player, target.level(), stack, hand,
         target.hitResult());
 ```
 
-The target is only returned when its void chunk is loaded. A vanilla operation
-therefore cannot force a synchronous chunk load.
+仅当其虚空区块已加载时才会返回 target。因此原版操作
+无法强制同步加载区块。
 
-### Coordinate model
+### 坐标模型
 
-- Local voxel `(x,y,z)` is exactly the structure volume grid; negative and
-  non-zero bound minima are valid.
-- Local metres = `voxel * blockScale`; world = `structurePose * localMetres`.
-  The centre of a voxel is `((x + 0.5) * blockScale, ...)`.
-- Queries outside the volume return air. Server queries never load a chunk: if
-  the auxiliary copy's chunk is unloaded, the block reads as air.
-- The view maps local voxels through `EmptyPhysicsLevel.regionView(structure)`:
-  `RegionView.toAuxiliaryVoxel(x,y,z)` and `RegionView.toLocalVoxel(aux)` are the
-  only remap. Auxiliary coordinates are opaque implementation details.
-- Block-entity positions returned by server views are auxiliary positions
-  internally; callers must use them only for structure-local block logic and
-  never expose them as world coordinates.
+- 局部体素 `(x,y,z)` 恰好是结构体积网格；负值和非零的
+  边界最小值均有效。
+- 局部米 = `voxel * blockScale`；世界 = `structurePose * localMetres`。
+  体素中心为 `((x + 0.5) * blockScale, ...)`。
+- 体积之外的查询返回空气。服务端查询从不加载区块：若
+  辅助副本的区块未加载，该方块读作空气。
+- 视图通过 `EmptyPhysicsLevel.regionView(structure)` 映射局部体素：
+  `RegionView.toAuxiliaryVoxel(x,y,z)` 与 `RegionView.toLocalVoxel(aux)` 是
+  唯一的重映射。辅助坐标是不透明的实现细节。
+- 服务端视图返回的方块实体位置在内部是辅助位置；
+  调用方只能将其用于结构局部方块逻辑，绝不能将其
+  作为世界坐标暴露。
 
-## Server implementation
+## 服务端实现
 
 `io.mikaple.crythst.integration.minecraft.structure.view.ServerStructureLevelView`
 
-This is a view over the auxiliary void level, not a parallel block abstraction.
+这是对辅助虚空 level 的视图，而非并行的方块抽象。
 
-- Reads delegate to `LevelPhysics.liveBlock(structure, x, y, z)`, the
-  non-loading equivalent of `voidLevel.getBlockState(region.toAuxiliaryVoxel(...))`.
-  `liveBlock` is the same copy vanilla block logic ticks; it returns `null` for
-  air and for unloaded chunks, which the view reports as air.
-- `getFluidState` is derived from that live state. `getBlockEntity` returns the
-  live auxiliary block entity. Collision/outline shapes resolve exact
-  `BlockState#getShape`/`#getCollisionShape` through those states.
-- Writes call `ServerLevel#setBlock` on the **void** block grid, passing the
-  caller's flags/recursion so vanilla neighbour and redstone updates run inside
-  the void dimension. The P0 edit-propagation pass
-  (`LevelPhysics.flushAuxiliaryBlockStates()` →
-  `EmptyPhysicsLevel.flushBlockStateChanges()`) then:
-  1. mirrors the new state into the structure volume and both side tables;
-  2. reindexes the collider;
-  3. refreshes/re-copies the auxiliary region and may split the body.
-  The view then invalidates actor/collision/terrain caches and advances the
-  epoch.
-- The return value is the **previous block state**, or `null` when the view is
-  read-only, out of bounds, the region/chunk is unavailable, or a write failed.
-  Out-of-bounds writes are rejected; volume expansion stays with the
-  interaction/assembly layer.
-- A write that removes the last solid cell is removed through the P0
-  propagation/`StructureSplitter` path.
-- If a physics world exists but it has no auxiliary level (void level disabled
-  or failed), the view falls back to direct editable-volume writing so standalone
-  and degraded deployments keep working.
+- 读取委托给 `LevelPhysics.liveBlock(structure, x, y, z)`，即
+  `voidLevel.getBlockState(region.toAuxiliaryVoxel(...))` 的非加载等价物。
+  `liveBlock` 与原版方块逻辑所 tick 的是同一副本；对空气和未加载区块返回 `null`，
+  视图将其报告为空气。
+- `getFluidState` 由该实时状态派生。`getBlockEntity` 返回
+  实时的辅助方块实体。碰撞/轮廓形状通过那些状态解析出精确的
+  `BlockState#getShape`/`#getCollisionShape`。
+- 写入在**虚空**方块网格上调用 `ServerLevel#setBlock`，并传入
+  调用方的 flags/recursion，使原版邻居和红石更新在
+  虚空维度内运行。随后 P0 编辑传播阶段
+  （`LevelPhysics.flushAuxiliaryBlockStates()` →
+  `EmptyPhysicsLevel.flushBlockStateChanges()`）会：
+  1. 将新状态镜像到结构体积和两个副表；
+  2. 重建碰撞体索引；
+  3. 刷新/重新复制辅助区域，并可能拆分物理体。
+  之后视图会使 actor/碰撞/地形缓存失效并推进
+  纪元。
+- 返回值是**先前的方块状态**；当视图只读、
+  越界、区域/区块不可用或写入失败时返回 `null`。
+  越界写入会被拒绝；体积扩展仍由
+  交互/装配层负责。
+- 若移除最后一个实心单元格的写入，会通过 P0
+  传播/`StructureSplitter` 路径将其移除。
+- 若物理世界存在但没有辅助 level（虚空 level 被禁用
+  或失败），视图会回退到直接的可编辑体积写入，以便独立
+  和降级部署仍能工作。
 
-## Client implementation
+## 客户端实现
 
 `io.mikaple.crythst.integration.minecraft.structure.view.ClientStructureLevelView`
 
-- Singleplayer: read-only over the integrated client's `PhysicsStructure`,
-  volume/state side table and a sampled render pose supplied by
-  `ClientPhysicsView` / the client container.
-- Multiplayer: read-only over an immutable `ClientStructureSnapshot` palette and
-  cells.
-- Writes and removals always return `null`; `isWritable()` is `false`.
-- `operationTarget` always returns `null`; a client view cannot redirect a
-  vanilla server operation.
-- `getBlockEntity` returns `null` until block-entity NBT is fully mirrored; it
-  never falls back to a host-world block entity at the projected position.
+- 单人游戏：对集成客户端的 `PhysicsStructure`、
+  体积/状态副表以及由 `ClientPhysicsView` / 客户端容器提供的采样渲染姿态进行只读访问。
+- 多人游戏：对不可变的 `ClientStructureSnapshot` 调色板和
+  单元格进行只读访问。
+- 写入和移除始终返回 `null`；`isWritable()` 为 `false`。
+- `operationTarget` 始终返回 `null`；客户端视图无法重定向
+  原版服务端操作。
+- 在方块实体 NBT 被完全镜像之前，`getBlockEntity` 返回 `null`；它
+  绝不会回退到投影位置上的宿主世界方块实体。
 
-## Collision and raycast adapters
+## 碰撞与射线检测适配器
 
-- `StructureBlockGetter` implements vanilla `BlockGetter` over a view. Positions
-  are local voxels, so `BlockState#getShape`, `canSurvive`, BER-style queries and
-  `BlockGetter#clip` work against the structure's own neighbours.
-- `StructureCollisionGetter` implements `CollisionGetter`. It returns exact
-  `BlockState#getCollisionShape` results in local metre space and no host-world
-  or entity collisions. `getChunkForCollisions` returns the view itself, so
-  local chunk coordinates are always in range.
-- `ViewStructureVoxelView` adapts a view to the existing selection package's
-  `StructureVoxelView`. Existing `StructureRaycaster` / `StructureVoxelShapes`
-  code can consume the new view without changing its algorithm.
-- `StructureLevelView.localShape` / `localCollisionShape` use the same exact
-  state shape rules directly.
+- `StructureBlockGetter` 在视图之上实现原版 `BlockGetter`。位置
+  是局部体素，因此 `BlockState#getShape`、`canSurvive`、BER 风格的查询以及
+  `BlockGetter#clip` 都针对结构自身的邻居工作。
+- `StructureCollisionGetter` 实现 `CollisionGetter`。它以局部米空间返回精确的
+  `BlockState#getCollisionShape` 结果，不包含宿主世界
+  或实体碰撞。`getChunkForCollisions` 返回视图自身，因此
+  局部区块坐标始终在范围内。
+- `ViewStructureVoxelView` 将视图适配到现有 selection 包的
+  `StructureVoxelView`。现有的 `StructureRaycaster` / `StructureVoxelShapes`
+  代码无需更改算法即可消费新视图。
+- `StructureLevelView.localShape` / `localCollisionShape` 直接使用相同的精确
+  状态形状规则。
 
-## Lifecycle and epochs
+## 生命周期与纪元
 
-A view is a thin wrapper around one structure object, not a cache.
+视图是对单个结构对象的薄封装，而非缓存。
 
-- The view becomes stale after a write by another view, a reindex, a split or a
-  removal.
-- `epoch()` is a process-local monotonic revision per structure.
-  `StructureLevelViews.advanceEpoch` is called by server writes. A writing view
-  updates its own epoch, so it stays current; every older view becomes stale.
-- `isCurrent()` compares the view's epoch with the structure's current epoch and
-  also reports closed structures as stale. Callers should reacquire with
-  `container.view(bodyId)`.
-- Epochs are not persisted or sent over the network. Network snapshots are
-  immutable and report `isCurrent() == true` until replaced.
+- 在另一个视图写入、索引重建、拆分或
+  移除之后，视图会变为陈旧。
+- `epoch()` 是每个结构的进程内单调修订号。
+  `StructureLevelViews.advanceEpoch` 由服务端写入调用。写入的视图
+  会更新自身的纪元，从而保持最新；所有更旧的视图都会变为陈旧。
+- `isCurrent()` 将视图的纪元与结构当前纪元比较，
+  并将已关闭的结构报告为陈旧。调用方应通过
+  `container.view(bodyId)` 重新获取。
+- 纪元不会持久化，也不会通过网络发送。网络快照是
+  不可变的，在被替换之前一直报告 `isCurrent() == true`。
 
-## Container integration
+## 容器集成
 
-- `StructureContainer.view(id)` is the canonical accessor.
-- Server containers return a writable authoritative view.
-- Client containers prefer the singleplayer live render structure, then the
-  network snapshot with the same body id.
-- `MinecraftPhysics.levelPhysicsSnapshot()` lets `StructureLevelViews.of(structure)`
-  locate the owning world without creating one. That overload is server-side;
-  client code should use the container so writes cannot be attempted against an
-  integrated-server world from the render thread.
+- `StructureContainer.view(id)` 是规范访问器。
+- 服务端容器返回可写的权威视图。
+- 客户端容器优先使用单人游戏的实时渲染结构，其次是
+  具有相同 body id 的网络快照。
+- `MinecraftPhysics.levelPhysicsSnapshot()` 使 `StructureLevelViews.of(structure)`
+  能够在不创建世界的情况下定位所属世界。该重载仅在服务端可用；
+  客户端代码应使用容器，以免从渲染线程对
+  集成服务端世界尝试写入。
 
-## Tests
+## 测试
 
 `src/test/java/io/mikaple/crythst/integration/minecraft/structure/view/StructureLevelViewTest.java`
 
-- local point/voxel ↔ world round-trip on a rotated, `blockScale = 0.5`
-  structure;
-- auxiliary `RegionView` local↔void voxel round-trip and out-of-region
-  rejection;
-- air/empty fluid/null block entity outside bounds and for an unloaded live
-  block;
-- fluid and block-entity lookup through the live auxiliary source;
-- `setBlock`/`setBlockAndUpdate`/`removeBlock` updating volume, side table,
-  collider and epoch, including out-of-bounds rejection (fallback path);
-- exact slab collision shape and local-neighbour shape resolution, including the
-  selection adapter and raycaster;
-- client live view and network snapshot read-only refusal and no operation
-  target.
+- 在旋转且 `blockScale = 0.5` 的
+  结构上，局部点/体素 ↔ 世界往返；
+- 辅助 `RegionView` 的局部↔虚空体素往返以及区域外
+  拒绝；
+- 越界以及未加载实时方块时返回空气/空流体/null 方块实体；
+- 通过实时辅助源查找流体和方块实体；
+- `setBlock`/`setBlockAndUpdate`/`removeBlock` 更新体积、副表、
+  碰撞体和纪元，包括越界拒绝（回退路径）；
+- 精确的台阶碰撞形状与局部邻居形状解析，包括
+  selection 适配器和射线检测器；
+- 客户端实时视图和网络快照的只读拒绝以及无操作
+  target。
 
-## Deferred
+## 推迟项
 
-1. **Full `Level` facade.** This view is not a `Level` subclass and does not
-   provide lighting, tick lists, pathfinding or a host-level entity container.
-   Dimension, game time, random, entity spawning/query, particle/sound helpers
-   and non-loading chunk queries are available.
-2. **Player-operation redirector.** `operationTarget` exposes the void
-   `ServerLevel`/position for a future redirect, but no mixin yet calls
-   `ServerPlayerGameMode`, `useItemOn` or `destroyBlock` on it. Player
-   interaction still uses `StructureInteraction`.
-3. **AI / pathfinding integration.** No `PathNavigationRegion` / mob navigation
-   bridge is implemented. The view and `CollisionGetter` adapter are the
-   intended building block.
-4. **Host ↔ structure neighbour graph.** Neighbour updates run inside the void
-   dimension (including for view writes), but cross-boundary redstone, hoppers,
-   fluids, game events and explosions are not wired.
-5. **Entity projection.** `addFreshEntity`/`addFreshEntityAtLocal` spawn into
-   the host world and `getEntitiesInLocalBox` returns a coarse host-world AABB
-   superset. There is no structure-local entity container; existing void-level
-   entity projection remains the server-side logical path.
-6. **Block-entity network sync.** Client views cannot return block entities yet.
-7. **Command/selector integration.** Vanilla selectors and commands still see
-   host-world blocks, not structure-local blocks.
-8. **Structure outline replacement.** Selection/render can opt into the adapter,
-   but the existing outline algorithm has not been replaced.
-9. **Incremental view invalidation.** Epochs are per process and per structure;
-   there is no persistent generation or network-synchronised revision yet.
-10. **Loading tickets.** `StructureLoadingTickets` pins host chunks covered by
-    the structure AABB; it is not a plot-region ticket and does not persist.
+1. **完整的 `Level` 门面。** 该视图不是 `Level` 子类，不
+   提供光照、tick 列表、寻路或宿主 level 实体容器。
+   维度、游戏时间、随机、实体生成/查询、粒子/声音辅助方法
+   以及非加载区块查询均可用。
+2. **玩家操作重定向器。** `operationTarget` 为未来的重定向暴露虚空
+   `ServerLevel`/位置，但尚无 mixin 对其调用
+   `ServerPlayerGameMode`、`useItemOn` 或 `destroyBlock`。玩家
+   交互仍使用 `StructureInteraction`。
+3. **AI / 寻路集成。** 未实现 `PathNavigationRegion` / 生物导航
+   桥接。该视图和 `CollisionGetter` 适配器是
+   预期的构建块。
+4. **宿主 ↔ 结构邻接图。** 邻居更新在虚空
+   维度内运行（包括视图写入），但跨边界的红石、漏斗、
+   流体、游戏事件和爆炸尚未接线。
+5. **实体投影。** `addFreshEntity`/`addFreshEntityAtLocal` 生成到
+   宿主世界，`getEntitiesInLocalBox` 返回粗粒度的宿主世界 AABB
+   超集。没有结构局部实体容器；现有的虚空 level
+   实体投影仍是服务端逻辑路径。
+6. **方块实体网络同步。** 客户端视图尚无法返回方块实体。
+7. **命令/选择器集成。** 原版选择器和命令仍看到
+   宿主世界方块，而非结构局部方块。
+8. **结构轮廓替换。** Selection/渲染可以选择启用该适配器，
+   但现有轮廓算法尚未被替换。
+9. **增量视图失效。** 纪元是按进程和按结构的；
+   尚无持久化世代或网络同步的修订号。
+10. **加载 ticket。** `StructureLoadingTickets` 固定结构 AABB 覆盖的
+    宿主区块；它不是地块区域 ticket，且不会持久化。
 
-## Compatibility boundary
+## 兼容边界
 
-- This view makes **ported** CA-style code possible; unmodified CA still imports
-  `dev.ryanhcode.sable.*` and uses `SubLevel`, `LevelPlot`, `PlotChunkHolder`,
-  render data and mixin interfaces. Those are not covered.
-- Do not claim a drop-in Sable replacement until the plot/assembly/render/
-  network layers exist.
+- 此视图使**移植的** CA 风格代码成为可能；未经修改的 CA 仍导入
+  `dev.ryanhcode.sable.*` 并使用 `SubLevel`、`LevelPlot`、`PlotChunkHolder`、
+  渲染数据和 mixin 接口。这些均未覆盖。
+- 在地块/装配/渲染/网络层存在之前，不要声称这是
+  Sable 的直接替代品。

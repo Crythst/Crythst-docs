@@ -2,7 +2,7 @@
 
 在线文档：<https://crythst.github.io/Crythst-docs/>
 
-本仓库使用 [VitePress](https://vitepress.dev/) 构建，文档源在 `docs/`，按“从导入到进阶”的顺序组织：
+本仓库使用 [VitePress](https://vitepress.dev/) 构建，版式对齐 Fabric Docs：左侧分栏导航、右侧本页目录、顶部指南下拉、搜索、深色模式和上一页/下一页。文档正文统一为简体中文（代码、类名、API、路径和命令保留英文）。文档源在 `docs/`，按“从导入到进阶”的顺序组织：
 
 1. 导入与运行
 2. 基础
