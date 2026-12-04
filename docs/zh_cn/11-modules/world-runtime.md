@@ -21,9 +21,13 @@ south = +Z
 ```java
 RegionBounds bounds = new RegionBounds(
         west, north, east, south, minY, maxY);
+
+// 默认命令形式使用无 Y 范围的区域：
+RegionBounds columns = RegionBounds.xzOnly(
+        west, north, east, south);
 ```
 
-构造器会自动规范化，保证 `west <= east`、`north <= south`。Y 轴仍由 `minY`、`maxY` 单独表示。
+构造器会自动规范化，保证 `west <= east`、`north <= south`。Y 轴仍由 `minY`、`maxY` 单独表示。用 `xzOnly(...)` 创建的区域 `hasYRange() == false`，`contains(...)` 忽略 Y，`sizeY()` 为 0。
 
 常用方法：
 
@@ -182,6 +186,6 @@ RegionTickService.TickResult result = runtime.tickNow("spawn_edit");
 /world saves delete <name> confirm
 ```
 
-`region create` 接受两个 XZ 列坐标，补全方式与 fill 的坐标参数一致。Y 范围默认取世界全高；需要显式 Y 范围时使用 `create-exact`。
+`region create` 接受两个 XZ 列坐标，补全方式与 fill 的坐标参数一致。生成区域**没有 Y 范围**：判定时忽略 Y，区域覆盖整条垂直列。需要显式 Y 范围时使用 `create-exact`。
 
 删除存档会拒绝当前运行中的存档、路径穿越、符号链接和缺少 `level.dat` 的目录。必须提供完整存档名和字面量 `confirm`。

@@ -21,9 +21,13 @@ south = +Z
 ```java
 RegionBounds bounds = new RegionBounds(
         west, north, east, south, minY, maxY);
+
+// XZ-only region used by the default command form:
+RegionBounds columns = RegionBounds.xzOnly(
+        west, north, east, south);
 ```
 
-The constructor canonicalizes the corners, so `west <= east` and `north <= south` always hold. Vertical limits stay separate as `minY` and `maxY`.
+The constructor canonicalizes the corners, so `west <= east` and `north <= south` always hold. Vertical limits stay separate as `minY` and `maxY`. A region created with `xzOnly(...)` has `hasYRange() == false`; `contains(...)` ignores Y and `sizeY()` is zero.
 
 Useful methods:
 
@@ -182,6 +186,6 @@ RegionTickService.TickResult result = runtime.tickNow("spawn_edit");
 /world saves delete <name> confirm
 ```
 
-`region create` accepts two XZ column positions with fill-style coordinate completion. The Y range defaults to the full world height; use `create-exact` when an explicit Y range is required.
+`region create` accepts two XZ column positions with fill-style coordinate completion. The resulting region has **no Y range**: Y is ignored for containment and the region covers the whole vertical column. Use `create-exact` when an explicit Y range is required.
 
 Save deletion rejects the running save, path traversal, symlinks and folders without a `level.dat`. The exact save name and the literal `confirm` token are required.
