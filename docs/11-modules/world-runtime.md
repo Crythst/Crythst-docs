@@ -163,7 +163,8 @@ RegionTickService.TickResult result = runtime.tickNow("spawn_edit");
 `/world` and `/crythstworld` are available when the module is enabled.
 
 ```text
-/world region create <name> <west> <north> <east> <south> <minY> <maxY>
+/world region create <name> <from> <to>
+/world region create-exact <name> <west> <north> <east> <south> <minY> <maxY>
 /world region list
 /world region info <name>
 /world region remove <name>
@@ -180,5 +181,7 @@ RegionTickService.TickResult result = runtime.tickNow("spawn_edit");
 /world saves list
 /world saves delete <name> confirm
 ```
+
+`region create` accepts two XZ column positions with fill-style coordinate completion. The Y range defaults to the full world height; use `create-exact` when an explicit Y range is required.
 
 Save deletion rejects the running save, path traversal, symlinks and folders without a `level.dat`. The exact save name and the literal `confirm` token are required.

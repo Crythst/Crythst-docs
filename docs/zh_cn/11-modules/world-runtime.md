@@ -163,7 +163,8 @@ RegionTickService.TickResult result = runtime.tickNow("spawn_edit");
 模块启用后可使用 `/world` 和 `/crythstworld`。
 
 ```text
-/world region create <name> <west> <north> <east> <south> <minY> <maxY>
+/world region create <name> <from> <to>
+/world region create-exact <name> <west> <north> <east> <south> <minY> <maxY>
 /world region list
 /world region info <name>
 /world region remove <name>
@@ -180,5 +181,7 @@ RegionTickService.TickResult result = runtime.tickNow("spawn_edit");
 /world saves list
 /world saves delete <name> confirm
 ```
+
+`region create` 接受两个 XZ 列坐标，补全方式与 fill 的坐标参数一致。Y 范围默认取世界全高；需要显式 Y 范围时使用 `create-exact`。
 
 删除存档会拒绝当前运行中的存档、路径穿越、符号链接和缺少 `level.dat` 的目录。必须提供完整存档名和字面量 `confirm`。
