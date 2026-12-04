@@ -1,0 +1,34 @@
+title: Crythst 文档
+description: Crythst 物理结构库的导入、基础、结构、物理、世界逻辑、交互、多人、渲染与传送门文档。
+lang: zh-CN
+theme: minima
+markdown: kramdown
+kramdown:
+  input: GFM
+  hard_wrap: false
+plugins:
+  - jekyll-optional-front-matter
+  - jekyll-readme-index
+  - jekyll-relative-links
+  - jekyll-default-layout
+  - jekyll-titles-from-headings
+  - jekyll-seo-tag
+  - jekyll-sitemap
+relative_links:
+  enabled: true
+  collections: true
+readme_index:
+  enabled: true
+  remove_originals: false
+  with_frontmatter: false
+optional_front_matter:
+  remove_originals: false
+titles_from_headings:
+  enabled: true
+  strip_title: true
+  collections: true
+defaults:
+  - scope:
+      path: ""
+    values:
+      layout: default
