@@ -200,6 +200,6 @@ Region ticking is controlled by the standalone `/regiontick` command. Its contro
 /regiontick <region> query
 ```
 
-`rate` defaults to 20 and scales the region pass interval. `sprint` runs one region pass per server tick for the requested count. `step` requires a frozen region and runs the requested number of passes while frozen. The first mutating `/regiontick` call enables automatic random ticking for that region.
+`freeze` suppresses vanilla random chunk ticks, scheduled block/fluid ticks, block-entity tickers and non-player entity ticks inside the region. Players are not frozen. `rate` defaults to 20 and scales the region pass interval. `sprint` runs one region pass per server tick for the requested count. `step` requires a frozen region and runs the requested number of passes while frozen. The first mutating `/regiontick` call enables automatic random ticking for that region.
 
 Save deletion rejects the running save, path traversal, symlinks and folders without a `level.dat`. The exact save name and the literal `confirm` token are required.
