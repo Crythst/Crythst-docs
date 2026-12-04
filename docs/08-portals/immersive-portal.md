@@ -335,6 +335,14 @@ The server re-validates the polygon crossing and player distance, then applies t
 Cross-dimension crossings are not predicted on the client (the client cannot switch `ClientLevel`) and wait for the server dimension switch.
 `PortalTeleportFade` is disabled by default and is only registered with an explicit `-Dcrythst.portal.fade=true`.
 
+#### Smooth camera orientation through the portal
+
+`PortalViewTransition` captures the camera orientation that was actually rendered on the previous frame and slerps toward the post-teleport target
+over 220 ms with a smoothstep curve. It runs after `CameraGravityMixin` has composed the gravity frame, so it also covers an abrupt change of the
+gravity **up** direction (a different destination dimension, or a portal plane whose local up differs from world up). Position remains continuous —
+only the view direction is blended. The transition starts from the local same-dimension prediction, the server acknowledgement, and the
+portal-plane crossing fallback, and is cleared on disconnect/world change.
+
 Riding is handled by the vehicle carrying its passengers after crossing; same-dimension leashes are preserved, cross-dimension leashes are removed. Special entity logic in mods such as Create
 remains future compatibility work.
 
