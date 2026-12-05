@@ -81,6 +81,8 @@ The file stores users, groups, parent groups, direct nodes, contexts and the def
 /perm reload
 ```
 
+Node arguments accept wildcards directly, including `*`, `crythst.*` and `crythst.world.*`.
+
 Administrative branches require gamemaster permission. A player can check their own node.
 
 ## Suggested node names

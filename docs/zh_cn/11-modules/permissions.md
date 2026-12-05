@@ -81,6 +81,8 @@ PermissionExplanation explanation =
 /perm reload
 ```
 
+节点参数可以直接使用通配符，包括 `*`、`crythst.*` 和 `crythst.world.*`。
+
 管理分支需要 gamemaster 权限。玩家可以检查自己的节点。
 
 ## 建议节点名
