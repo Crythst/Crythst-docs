@@ -203,3 +203,25 @@ Region ticking is controlled by the standalone `/regiontick` command. Its contro
 `freeze` suppresses vanilla random chunk ticks, scheduled block/fluid ticks, block-entity tickers and non-player entity ticks inside the region. Players are not frozen. `rate` defaults to 20 and scales the region pass interval. `sprint` runs one region pass per server tick for the requested count. `step` requires a frozen region and advances one full vanilla level tick per requested step, including scheduled block/fluid ticks, block entities and non-player entities from that region. The first mutating `/regiontick` call enables automatic random ticking for that region.
 
 Save deletion rejects the running save, path traversal, symlinks and folders without a `level.dat`. The exact save name and the literal `confirm` token are required.
+
+
+## Client prediction and region animation
+
+The server broadcasts each region's tick state to clients in the same dimension. The client keeps a predicted animation clock and reconciles to every server payload.
+
+Prediction is state-only: it does not predict block edits, scheduled ticks or entity collisions.
+
+Covered client behavior:
+
+- frozen regions skip non-player entity ticks and client block-entity tickers
+- entity animation age is replaced by the region animation clock
+- living-entity walk animation speed is scaled
+- players are never frozen or slowed
+- the identity path leaves vanilla animation untouched when no region applies or the region is normal-speed and unfrozen
+- `ClientRegionAnimationClock` and `ClientRegionTickCache.animationTicksAt(...)` are available to custom renderers
+
+Limitations:
+
+- rate/sprint do not globally respeed arbitrary block-entity tickers; they freeze when frozen, while per-renderer animation fields need to use the clock
+- block models, particles and sounds are not globally time-scaled
+- custom entity renderers that do not use `EntityRenderState.ageInTicks` need explicit clock integration

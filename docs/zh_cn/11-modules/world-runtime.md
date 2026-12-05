@@ -203,3 +203,25 @@ RegionTickService.TickResult result = runtime.tickNow("spawn_edit");
 `freeze` 会阻止区域内的原版 random chunk tick、scheduled block/fluid tick、block entity ticker 和非玩家实体 tick；玩家不会被冻结。`rate` 默认 20，并按比例缩放区域 tick 间隔。`sprint` 在指定数量的服务端 tick 内每 tick 执行一次区域 tick。`step` 要求区域已冻结，每次 step 会推进一个完整的原版 level tick，包括该区域的 scheduled block/fluid tick、block entity 和非玩家实体。第一次执行会修改状态的 `/regiontick` 命令时，会为该区域启用自动 random tick。
 
 删除存档会拒绝当前运行中的存档、路径穿越、符号链接和缺少 `level.dat` 的目录。必须提供完整存档名和字面量 `confirm`。
+
+
+## 客户端预测与区域动画
+
+服务端会把同一维度内每个区域的 tick 状态同步给客户端。客户端维护一个预测动画时钟，并在每个服务端包到达时校正。
+
+预测只覆盖 tick 状态，不预测方块编辑、scheduled tick 或实体碰撞。
+
+客户端已覆盖：
+
+- 冻结区域跳过非玩家实体 tick 和客户端方块实体 ticker
+- 实体动画年龄改由区域动画时钟驱动
+- 生物行走动画速度按区域倍率缩放
+- 玩家不会被冻结或减速
+- 没有匹配区域，或区域为普通速度且未冻结时，保持原版动画路径
+- 自定义渲染器可以使用 `ClientRegionAnimationClock` 和 `ClientRegionTickCache.animationTicksAt(...)`
+
+限制：
+
+- rate/sprint 不会全局改变任意方块实体 ticker 的速度；冻结时会停止 tick，其他动画字段需要渲染器自行使用时钟
+- 方块模型、粒子和声音不会全局变速
+- 不读取 `EntityRenderState.ageInTicks` 的自定义实体渲染器需要显式接入时钟
