@@ -69,6 +69,7 @@ export const categories = [
     { file: 'blueprints.md', en: 'Blueprints & Schematics', zh: '蓝图与投影' },
     { file: 'permissions.md', en: 'Permissions', zh: '权限' },
     { file: 'player-events.md', en: 'Player Events', zh: '玩家事件' },
+    { file: 'worldgen.md', en: 'World Generation', zh: '世界生成' },
   ] },
   { dir: '10-license', en: 'License & Audit', zh: '许可证与审计', files: [
     { file: 'license-audit-2026-11-22.md', en: 'Source Audit', zh: '来源审计' },

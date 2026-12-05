@@ -18,6 +18,7 @@ CrythstModule.WORLD_RUNTIME
 CrythstModule.BLUEPRINT
 CrythstModule.PERMISSION
 CrythstModule.PLAYER_EVENTS
+CrythstModule.WORLDGEN
 ```
 
 ## 在模组中启用
@@ -71,6 +72,7 @@ String summary = CrythstModules.describe();
 | `/world`、`/crythstworld` | `WORLD_RUNTIME` |
 | `/blueprint`、`/schem` | `BLUEPRINT` |
 | `/perm` | `PERMISSION` |
+| `crythst:simple` chunk generator | `WORLDGEN` |
 
 玩家事件没有命令，分发在运行时按模块状态开关。
 

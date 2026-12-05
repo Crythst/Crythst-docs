@@ -18,6 +18,7 @@ CrythstModule.WORLD_RUNTIME
 CrythstModule.BLUEPRINT
 CrythstModule.PERMISSION
 CrythstModule.PLAYER_EVENTS
+CrythstModule.WORLDGEN
 ```
 
 ## Enabling modules from a mod
@@ -71,6 +72,7 @@ The following commands are registered only when their module is enabled during s
 | `/world`, `/crythstworld` | `WORLD_RUNTIME` |
 | `/blueprint`, `/schem` | `BLUEPRINT` |
 | `/perm` | `PERMISSION` |
+| `crythst:simple` chunk generator | `WORLDGEN` |
 
 Player events have no command. Their dispatch is gated at runtime.
 
