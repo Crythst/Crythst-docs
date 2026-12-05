@@ -60,6 +60,7 @@ export const categories = [
     { file: 'architecture.md', en: 'Architecture', zh: '架构说明' },
     { file: 'api.md', en: 'Public API', zh: '公开 API' },
     { file: 'api-cookbook.md', en: 'API Cookbook', zh: 'API 配方' },
+    { file: 'json-config.md', en: 'JSON Config API', zh: 'JSON 配置 API' },
     { file: 'structure-level-view-design.md', en: 'StructureLevelView Design', zh: 'StructureLevelView 设计' },
     { file: 'create-compatibility.md', en: 'Create Compatibility', zh: 'Create 兼容' },
   ] },
