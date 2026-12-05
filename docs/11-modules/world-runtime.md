@@ -200,7 +200,7 @@ Region ticking is controlled by the standalone `/regiontick` command. Its contro
 /regiontick <region> query
 ```
 
-`freeze` suppresses vanilla random chunk ticks, scheduled block/fluid ticks, block-entity tickers and non-player entity ticks inside the region. Players are not frozen. `rate` defaults to 20 and scales the region pass interval. `sprint` runs one region pass per server tick for the requested count. `step` requires a frozen region and advances one full vanilla level tick per requested step, including scheduled block/fluid ticks, block entities and non-player entities from that region. The first mutating `/regiontick` call enables automatic random ticking for that region.
+`freeze` suppresses vanilla random chunk ticks, scheduled block/fluid ticks, block-entity tickers and non-player entity ticks inside the region. Players are not frozen. `rate` defaults to 20; rates below 20 suspend a deterministic fraction of full region level ticks, and rates above 20 are capped at one full level tick per server tick. `sprint` adds region random-tick passes for the requested count. `step` requires a frozen region and advances one full vanilla level tick per requested step, including scheduled block/fluid ticks, block entities and non-player entities from that region. The first mutating `/regiontick` call enables automatic random ticking for that region.
 
 Save deletion rejects the running save, path traversal, symlinks and folders without a `level.dat`. The exact save name and the literal `confirm` token are required.
 
@@ -214,7 +214,9 @@ Prediction is state-only: it does not predict block edits, scheduled ticks or en
 Covered client behavior:
 
 - frozen regions skip non-player entity ticks and client block-entity tickers
-- entity animation age is replaced by the region animation clock
+- frozen entities keep their own age without the per-frame partial tick, avoiding a snap/jitter
+- rate-gated regions skip client entity/block-entity ticks on the same predicted cadence
+- entity animation age is replaced by the region animation clock when rate/sprint is active
 - living-entity walk animation speed is scaled
 - players are never frozen or slowed
 - the identity path leaves vanilla animation untouched when no region applies or the region is normal-speed and unfrozen

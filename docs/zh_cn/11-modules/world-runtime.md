@@ -200,7 +200,7 @@ RegionTickService.TickResult result = runtime.tickNow("spawn_edit");
 /regiontick <region> query
 ```
 
-`freeze` 会阻止区域内的原版 random chunk tick、scheduled block/fluid tick、block entity ticker 和非玩家实体 tick；玩家不会被冻结。`rate` 默认 20，并按比例缩放区域 tick 间隔。`sprint` 在指定数量的服务端 tick 内每 tick 执行一次区域 tick。`step` 要求区域已冻结，每次 step 会推进一个完整的原版 level tick，包括该区域的 scheduled block/fluid tick、block entity 和非玩家实体。第一次执行会修改状态的 `/regiontick` 命令时，会为该区域启用自动 random tick。
+`freeze` 会阻止区域内的原版 random chunk tick、scheduled block/fluid tick、block entity ticker 和非玩家实体 tick；玩家不会被冻结。`rate` 默认 20；低于 20 时会按确定性比例跳过完整的区域 level tick，高于 20 时仍限制为每个服务端 tick 最多一个完整 level tick。`sprint` 在指定数量内增加区域 random tick pass。`step` 要求区域已冻结，每次 step 会推进一个完整的原版 level tick，包括该区域的 scheduled block/fluid tick、block entity 和非玩家实体。第一次执行会修改状态的 `/regiontick` 命令时，会为该区域启用自动 random tick。
 
 删除存档会拒绝当前运行中的存档、路径穿越、符号链接和缺少 `level.dat` 的目录。必须提供完整存档名和字面量 `confirm`。
 
@@ -214,7 +214,9 @@ RegionTickService.TickResult result = runtime.tickNow("spawn_edit");
 客户端已覆盖：
 
 - 冻结区域跳过非玩家实体 tick 和客户端方块实体 ticker
-- 实体动画年龄改由区域动画时钟驱动
+- 冻结实体保留自身年龄且不叠加逐帧 partial tick，避免跳变和抖动
+- rate 区域按预测节奏跳过客户端实体/方块实体 tick
+- rate/sprint 生效时，实体动画年龄改由区域动画时钟驱动
 - 生物行走动画速度按区域倍率缩放
 - 玩家不会被冻结或减速
 - 没有匹配区域，或区域为普通速度且未冻结时，保持原版动画路径
