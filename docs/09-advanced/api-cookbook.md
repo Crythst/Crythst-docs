@@ -1468,3 +1468,42 @@ for that structure. `StructureTrackingPoint#toTag/fromTag` and
   dispatch, and a Sable binary shim.
 - No `dev.ryanhcode.sable.*` shim is provided, and it is not a binary drop-in
   replacement for Create Aeronautics. See [`API_GAP_ANALYSIS.md`](https://github.com/Crythst/Crythst-lib/blob/main/API_GAP_ANALYSIS.md) for the full gap matrix.
+
+---
+
+## 24. Region boundary constraints
+
+`RegionBoundaries` keeps matching bodies inside a world-space region. Before every fixed step the
+controller records the body's previous AABB; after the step it sweeps the centre path against each
+plane and stops at the first crossing. A body moving thousands of blocks per step therefore cannot
+tunnel through the boundary. This constrains only the matching bodies; it does **not** create a
+collision wall for other bodies.
+
+```java
+import io.mikaple.crythst.api.physics.boundary.RegionBoundary;
+import io.mikaple.crythst.api.physics.boundary.RegionBoundaryDef;
+import io.mikaple.crythst.api.physics.boundary.RegionBoundaries;
+import io.mikaple.crythst.api.world.RegionBounds;
+
+// Block-inclusive WN-ES bounds; this example is a 32x32x32 room.
+RegionBounds room = RegionBounds.fromCorners(0, 0, 31, 31, 64, 95);
+RegionBoundary all = RegionBoundaries.add(world,
+        RegionBoundaryDef.builder(room)
+                .includeKinematic(true)
+                .skin(1.0e-4)
+                .build());
+
+// Constrain one body to X/Z columns only; vertical motion remains free.
+RegionBoundary one = RegionBoundaries.constrain(world,
+        RegionBounds.xzOnly(-32, -32, 32, 32), body);
+
+one.setEnabled(false);
+one.close();                       // or RegionBoundaries.clear(world)
+```
+
+- `RegionBounds` uses the same block-inclusive WN-ES form as world regions. `xzOnly(...)` leaves Y unconstrained.
+- Static bodies are never moved. `includeKinematic(false)` limits the constraint to dynamic bodies; `filter(...)` narrows it further.
+- `stopVelocity(true)` (default) cancels only the outward velocity component at the contacted plane, preserving tangential motion.
+- `clampCount()` is a diagnostic counter of clamped body-steps.
+- Use it on the server thread that owns the world. If a body is larger than the region it is centred and counted, but cannot be geometrically contained.
+- The sweep uses the body's world AABB, so rotated or asymmetric compounds are conservative and cannot escape.

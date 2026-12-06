@@ -1468,3 +1468,40 @@ points.clear();
   dispatch、Sable 二进制 shim。
 - 不提供 `dev.ryanhcode.sable.*` shim，也不是 Create Aeronautics 的二进制 drop-in
   替代。完整差距矩阵见 [`API_GAP_ANALYSIS.md`](https://github.com/Crythst/Crythst-lib/blob/main/API_GAP_ANALYSIS.md)。
+
+---
+
+## 24. 区域边界约束
+
+`RegionBoundaries` 把匹配的物理体约束在世界空间区域内。每个固定步开始前记录 body 的
+上一帧 AABB，步进后把中心路径与各边界面做扫掠，在第一次穿越处停下。因此即使某一步
+移动几千格，也不会穿过边界。它只约束匹配的 body，**不会**为其他 body 创建碰撞墙。
+
+```java
+import io.mikaple.crythst.api.physics.boundary.RegionBoundary;
+import io.mikaple.crythst.api.physics.boundary.RegionBoundaryDef;
+import io.mikaple.crythst.api.physics.boundary.RegionBoundaries;
+import io.mikaple.crythst.api.world.RegionBounds;
+
+// 方块包含端点的 WN-ES 边界；这里是 32x32x32 的房间。
+RegionBounds room = RegionBounds.fromCorners(0, 0, 31, 31, 64, 95);
+RegionBoundary all = RegionBoundaries.add(world,
+        RegionBoundaryDef.builder(room)
+                .includeKinematic(true)
+                .skin(1.0e-4)
+                .build());
+
+// 只约束一个 body 的 X/Z，垂直方向不限制。
+RegionBoundary one = RegionBoundaries.constrain(world,
+        RegionBounds.xzOnly(-32, -32, 32, 32), body);
+
+one.setEnabled(false);
+one.close();                       // 或 RegionBoundaries.clear(world)
+```
+
+- `RegionBounds` 使用与世界区域相同的方块包含端点 WN-ES 形式；`xzOnly(...)` 不限制 Y。
+- STATIC body 永远不会被移动；`includeKinematic(false)` 只约束 DYNAMIC；`filter(...)` 可进一步筛选。
+- `stopVelocity(true)`（默认）只在接触面上取消向外的速度分量，保留切向运动。
+- `clampCount()` 是诊断计数，表示被约束的 body-step 次数。
+- 必须在拥有该 world 的服务端线程调用。body 大于区域时会被放到区域中心并计数，但几何上无法完全容纳。
+- 扫掠使用 body 的世界 AABB，因此旋转结构或非对称复合形状也是保守的，不会穿出。

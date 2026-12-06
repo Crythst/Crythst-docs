@@ -176,6 +176,27 @@ without closing the body (`PhysicsStructure.reindex`) keeps existing joints by
 body id; if the centre of mass moves, body-local anchors are not automatically
 rewritten, so remove and recreate the joint when exact re-anchoring matters.
 
+### Region boundaries (`physics/boundary`)
+
+`RegionBoundaries` constrains matching bodies to a WN-ES region. Every fixed
+step records the previous AABB and sweeps the centre path to the first plane, so
+very high velocity cannot tunnel. Static bodies are always skipped; kinematic
+bodies are included by default. `RegionBounds.xzOnly(...)` leaves Y free.
+
+```java
+import io.mikaple.crythst.api.physics.boundary.RegionBoundary;
+import io.mikaple.crythst.api.physics.boundary.RegionBoundaryDef;
+import io.mikaple.crythst.api.physics.boundary.RegionBoundaries;
+import io.mikaple.crythst.api.world.RegionBounds;
+
+RegionBoundary boundary = RegionBoundaries.add(world,
+        RegionBoundaryDef.builder(RegionBounds.fromCorners(0, 0, 31, 31, 64, 95))
+                .body(body)
+                .skin(1.0e-4)
+                .build());
+boundary.close();
+```
+
 ### Loose boxes (`physics/box`)
 
 ```java

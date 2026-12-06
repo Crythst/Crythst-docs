@@ -126,6 +126,26 @@ int removed = a.removeAllConstraints();
 
 **限制。** Bullet 只报告总的应用关节冲量，不报告每轴分量。旋转顺序固定为 XYZ。在不关闭物理体的情况下重建方块索引（`PhysicsStructure.reindex`）会按物理体 id 保留现有关节；如果质心发生移动，物理体局部锚点不会被自动重写，因此当精确重锚定很重要时，请移除并重新创建关节。
 
+### 区域边界（`physics/boundary`）
+
+`RegionBoundaries` 把匹配的物理体约束到 WN-ES 区域。每个固定步记录上一帧 AABB，
+再将中心路径扫掠到第一个边界面，因此速度很大也不会穿过。STATIC body 始终跳过；
+KINEMATIC 默认包含。`RegionBounds.xzOnly(...)` 不限制 Y。
+
+```java
+import io.mikaple.crythst.api.physics.boundary.RegionBoundary;
+import io.mikaple.crythst.api.physics.boundary.RegionBoundaryDef;
+import io.mikaple.crythst.api.physics.boundary.RegionBoundaries;
+import io.mikaple.crythst.api.world.RegionBounds;
+
+RegionBoundary boundary = RegionBoundaries.add(world,
+        RegionBoundaryDef.builder(RegionBounds.fromCorners(0, 0, 31, 31, 64, 95))
+                .body(body)
+                .skin(1.0e-4)
+                .build());
+boundary.close();
+```
+
 ### 松散箱体（`physics/box`）
 
 ```java
