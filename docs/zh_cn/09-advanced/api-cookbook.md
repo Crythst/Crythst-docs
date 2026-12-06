@@ -1505,4 +1505,4 @@ one.close();                       // 或 RegionBoundaries.clear(world)
 - `clampCount()` 是诊断计数，表示被约束的 body-step 次数。
 - 必须在拥有该 world 的服务端线程调用。body 大于区域时会被放到区域中心并计数，但几何上无法完全容纳。
 - 扫掠使用 body 的世界 AABB，因此旋转结构或非对称复合形状也是保守的，不会穿出。
-- 每个固定步有一次 world body 扫描，以及每个匹配 body/boundary 一次扫掠。完全在区域内的 body 走廉价包含快路径。优先用**一个区域边界 + `filter(...)`**，不要给每个 body 建一个 boundary；后者会成倍增加检查。持续被边界 clamp 的 body 会被保持唤醒，不要把紧贴的边界当作大量 body 的休息地板。
+- 每个固定步有一次 world body 扫描，以及每个匹配 body/boundary 一次扫掠。完全在区域内的 body 走廉价包含快路径。用 `.body(...)`/`.bodies(...)` 创建的 boundary 有显式 body-id 索引，每个 body 只检查自己的 boundary 列表；只用 `filter(...)` 的 boundary 仍会扫描所有 body。多个 body 共享区域时优先用一个 boundary + `.bodies(...)`。持续被边界 clamp 的 body 会被保持唤醒，不要把紧贴的边界当作大量 body 的休息地板。

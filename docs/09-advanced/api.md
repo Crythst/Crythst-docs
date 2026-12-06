@@ -199,7 +199,9 @@ boundary.close();
 
 Performance: one pre-step scan of world bodies and one sweep per matched
 body/boundary per fixed step; bodies already inside use a containment fast path.
-Prefer one boundary with a `filter(...)` over one boundary per body.
+`.body(...)` / `.bodies(...)` boundaries use an explicit body-id index; filter-only
+boundaries still scan. Prefer one boundary with `.bodies(...)` when many bodies
+share a region.
 
 ### Loose boxes (`physics/box`)
 
