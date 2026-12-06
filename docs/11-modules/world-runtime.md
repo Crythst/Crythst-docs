@@ -197,10 +197,18 @@ Region ticking is controlled by the standalone `/regiontick` command. Its contro
 /regiontick <region> sprint stop
 /regiontick <region> step <ticks>
 /regiontick <region> step stop
+/regiontick <region> micro on|off|reset|query
+/regiontick <region> micro order <phase,...>
+/regiontick <region> micro substeps <n>
+/regiontick <region> micro offset <phase> <substep>
+/regiontick <region> micro step [count]
+/regiontick <region> visualize [on|off]
 /regiontick <region> query
 ```
 
 `freeze` suppresses vanilla random chunk ticks, scheduled block/fluid ticks, block-entity tickers and non-player entity ticks inside the region. Players are not frozen. `rate` defaults to 20; rates below 20 suspend a deterministic fraction of full region level ticks, and rates above 20 are capped at one full level tick per server tick. `sprint` adds region random-tick passes for the requested count. `step` requires a frozen region and advances one full vanilla level tick per requested step, including scheduled block/fluid ticks, block entities and non-player entities from that region. The first mutating `/regiontick` call enables automatic random ticking for that region.
+
+`micro` gives the region a sub-tick phase plan. The plan maps `entity`, `block_entity`, `random`, `block` and `fluid` to offsets inside a repeating `substeps` cycle; each server tick (or each `micro step`) executes only the phases whose offset matches the current step. `micro on` enables the default plan and freezes the region so vanilla no longer advances it, `micro step [count]` advances one or more slices immediately, and `micro order`, `micro substeps` and `micro offset` edit the plan. `block` and `fluid` are accepted but reserved: scheduled block/fluid ticks are still vanilla-global and are not replayed. `visualize` makes clients draw every entity inside the region as a translucent colored glass block, with a stable color per entity derived from its UUID.
 
 Save deletion rejects the running save, path traversal, symlinks and folders without a `level.dat`. The exact save name and the literal `confirm` token are required.
 

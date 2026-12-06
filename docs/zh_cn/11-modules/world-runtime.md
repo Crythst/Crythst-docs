@@ -197,10 +197,18 @@ RegionTickService.TickResult result = runtime.tickNow("spawn_edit");
 /regiontick <region> sprint stop
 /regiontick <region> step <ticks>
 /regiontick <region> step stop
+/regiontick <region> micro on|off|reset|query
+/regiontick <region> micro order <phase,...>
+/regiontick <region> micro substeps <n>
+/regiontick <region> micro offset <phase> <substep>
+/regiontick <region> micro step [count]
+/regiontick <region> visualize [on|off]
 /regiontick <region> query
 ```
 
 `freeze` 会阻止区域内的原版 random chunk tick、scheduled block/fluid tick、block entity ticker 和非玩家实体 tick；玩家不会被冻结。`rate` 默认 20；低于 20 时会按确定性比例跳过完整的区域 level tick，高于 20 时仍限制为每个服务端 tick 最多一个完整 level tick。`sprint` 在指定数量内增加区域 random tick pass。`step` 要求区域已冻结，每次 step 会推进一个完整的原版 level tick，包括该区域的 scheduled block/fluid tick、block entity 和非玩家实体。第一次执行会修改状态的 `/regiontick` 命令时，会为该区域启用自动 random tick。
+
+`micro` 为区域启用子 tick 阶段计划。计划把 `entity`、`block_entity`、`random`、`block`、`fluid` 映射到重复 `substeps` 周期内的偏移；每个服务端 tick（或每次 `micro step`）只执行偏移匹配当前步的阶段。`micro on` 启用默认计划并冻结区域，使原版不再推进它；`micro step [count]` 立即推进一个或多个切片；`micro order`、`micro substeps`、`micro offset` 用于编辑计划。`block` 和 `fluid` 可以写入计划但当前是保留项：scheduled block/fluid tick 仍由原版全局负责，不会被重放。`visualize` 让客户端把区域内的每个实体绘制成半透明彩色玻璃方块，颜色由实体 UUID 稳定派生。
 
 删除存档会拒绝当前运行中的存档、路径穿越、符号链接和缺少 `level.dat` 的目录。必须提供完整存档名和字面量 `confirm`。
 
