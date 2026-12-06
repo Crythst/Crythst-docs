@@ -146,6 +146,10 @@ RegionBoundary boundary = RegionBoundaries.add(world,
 boundary.close();
 ```
 
+性能：每个固定步一次 world body 扫描，以及每个匹配 body/boundary 一次扫掠；
+完全在区域内的 body 走廉价包含快路径。优先使用一个 boundary + `filter(...)`，
+不要给每个 body 各建一个 boundary。
+
 ### 松散箱体（`physics/box`）
 
 ```java

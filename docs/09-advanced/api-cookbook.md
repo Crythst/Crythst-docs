@@ -1507,3 +1507,4 @@ one.close();                       // or RegionBoundaries.clear(world)
 - `clampCount()` is a diagnostic counter of clamped body-steps.
 - Use it on the server thread that owns the world. If a body is larger than the region it is centred and counted, but cannot be geometrically contained.
 - The sweep uses the body's world AABB, so rotated or asymmetric compounds are conservative and cannot escape.
+- Cost is one pre-step world-body scan plus one sweep per matched body/boundary per fixed step. Bodies already fully inside take a cheap containment fast path. Prefer one region boundary with a `filter(...)` over creating one boundary per body; the latter multiplies the per-step checks. A body actively clamped against a boundary is kept awake, so avoid using a tight boundary as a resting floor for many bodies.
