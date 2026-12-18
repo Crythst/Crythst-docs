@@ -71,13 +71,13 @@ F9 键用于切换 `StructureBlockRenderer`（遗留的彩色长方体）。真�
 
 超过每个结构上限的体积仍使用遗留长方体回退。总上限是软上限：保留现有快照，跳过新的或扩大的替换。
 
-## 26.3 渲染 API
+## 26.4.1 渲染 API
 
 渲染器从 `LevelRenderEvents.BEFORE_GIZMOS` 调用。该事件提供一个单位
 `PoseStack` 和一个 `SubmitNodeCollector`；几何体是相对于摄像机的，
 不得使用绝对世界坐标。
 
-对于每个方块状态，26.3 路径为：
+对于每个方块状态，26.4.1 路径为：
 
 1. `Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(state)`
    以解析 `BlockStateModel`。

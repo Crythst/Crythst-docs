@@ -440,7 +440,7 @@ equivalent per-pixel opening implementation, and states this explicitly in the d
 ### Target-Side Visibility
 
 `PortalSectionVisibility` can only select sections from the `ViewArea` storage already present for the main camera,
-and does not move the shared `ViewArea` to the target side (moving the center in 26.3 resets section meshes).
+and does not move the shared `ViewArea` to the target side (moving the center in 26.4.1 resets section meshes).
 Therefore the target side must already be within the main camera's render distance and loaded; distant target sides and cross-dimension target sides still need an
 independent `ViewArea` / chunk ticket.
 

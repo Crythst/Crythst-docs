@@ -7,10 +7,10 @@
 
 | 项目 | 要求 |
 | --- | --- |
-| Minecraft | Fabric 26.3 |
+| Minecraft | Fabric 26.4.1 |
 | Java | JDK 25 |
-| Fabric Loader | 0.19.5+ |
-| Fabric API | 0.161.0+26.3 |
+| Fabric Loader | 0.20.1+ |
+| Fabric API | 0.169.5+26.4.1 |
 | Crythst | `0.1.0`（当前文档对应版本） |
 
 Crythst 自带 libbulletjme 原生库（Windows / macOS / Linux / Android）。普通开发不需要额外安装 Bullet。
@@ -22,14 +22,14 @@ Crythst 自带 libbulletjme 原生库（Windows / macOS / Linux / Android）。�
 ```bash
 # 在 Crythst 仓库中
 ./gradlew build
-# 产物：build/libs/crythst-26.3-0.1.0.jar
+# 产物：build/libs/crythst-26.4.1-0.1.0.jar
 ```
 
 把 jar 放到你的模组工程 `libs/` 下，然后在 `build.gradle` 中：
 
 ```groovy
 dependencies {
-    modImplementation files("libs/crythst-26.3-0.1.0.jar")
+    modImplementation files("libs/crythst-26.4.1-0.1.0.jar")
 }
 ```
 

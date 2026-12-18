@@ -78,8 +78,11 @@ recreated at capacity 2 every frame.
 The destination pass uses the following RenderPearl/Fabric API surface:
 
 - `FrameGraphBuilder` / `FramePass` / `ResourceHandle`
-- `RenderPassDescriptor` with the main `GpuTextureView` colour and depth
-  attachments, plus a `RenderPass.RenderArea` scoped to the opening bounds
+- `RenderPassDescriptor.builder(Supplier<String>, RenderPassLayout)` with
+  `withAttachment(...)` for the main `GpuTextureView` colour and depth
+  attachments, plus a `RenderPass.RenderArea` scoped to the opening bounds;
+  `RenderSystem.getCompiledPipeline(pipeline, subpass)` selects the pipeline
+  layout via `RenderPassLayouts.COLOR_DEPTH` / `COLOR_ONLY`
 - `ChunkSectionsToRender.renderGroup` and `FeatureRenderDispatcher.PreparedFrame`
 - `SkyRenderer.render`, `FogRenderer`, `GlobalSettingsUniform`,
   `ProjectionMatrixBuffer`
@@ -301,7 +304,7 @@ opening pixels. Profiling on the target machine is required before claiming the
    The client has one `Minecraft.level`/`ClientLevel`; `PortalSnapshot.viewableIn`
    filters cross-dimension destinations. Teleport works; rendering does not.
 3. **Distant destination sections need a separate view area/ticket.**
-   Moving the shared `ViewArea` resets section meshes in 26.3. This rewrite
+   Moving the shared `ViewArea` resets section meshes in 26.4.1. This rewrite
    deliberately does not do that; a separate destination `ViewArea` is future
    work.
 4. **Scoped sky requires either raw GL or a rewritten sky pass.**

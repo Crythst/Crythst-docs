@@ -2,7 +2,7 @@
 
 This document covers the test asset set under
 `src/main/resources/assets/crythst/textures/test/`. It contains vanilla
-Minecraft 26.3 diamond equipment and weapon textures converted to strict
+Minecraft 26.4.1 diamond equipment and weapon textures converted to strict
 grayscale masks, several outputs of the runtime tint formula, and a contact
 sheet.
 
@@ -40,7 +40,7 @@ nautilus body layers are 64x64 and 128x128.
 
 ## 2. Source textures
 
-The sources are read from the mapped 26.3 jar at
+The sources are read from the mapped 26.4.1 jar at
 `assets/minecraft/textures/...`:
 
 | Source in the Minecraft jar | Grayscale output | Size |
@@ -193,7 +193,7 @@ python3 tools/grayscale_assets.py --check
 ```
 
 Use `--jar <path>` when the mapped jar lives somewhere else. The default path is
-the 26.3 Fabric Loom cache used by this project.
+the 26.4.1 Fabric Loom cache used by this project.
 
 Finally run the asset test:
 

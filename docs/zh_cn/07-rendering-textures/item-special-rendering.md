@@ -143,12 +143,16 @@ star 模型不再是“把原模型的 RenderType 全部换掉、只画一遍”
    `BakedQuad.MaterialInfo.itemRenderType()`，按原 quad 是否透明选择：
    * 原 quad 不混合 → `crythst_star`（不透明，进入 solid 阶段）；
    * 原 quad 混合 → `crythst_star_translucent`（混合，进入 translucent 阶段）。
-5. **管线**：`StarRenderTypes.buildPipeline()` 复制 `RenderPipelines.ITEM_CUTOUT` /
-   `ITEM_TRANSLUCENT` 的绑定组、顶点格式、颜色目标格式/混合、剔除等，只把着色器换成
-   `crythst:core/star`，定义 `STAR_MASK_ONLY`，并把深度状态改为
-   `DepthStencilState(GREATER_THAN_OR_EQUAL, writeDepth = false)`。
-   translucent 变体额外带 `OitPipelineSet`，因此 `useImprovedTransparency`（OIT）开启时
-   不会因缺少 OIT 管线而崩溃。
+5. **管线**：`StarRenderTypes.buildPipeline()` 从
+   `RenderPipelines.item(new RenderPipelines.ItemParameters(variant, stage))` 开始，不透明 quad
+   使用 cutout 变体，混合 quad 使用 translucent 变体（包括非 OIT 的 `null` stage 与各个
+   `OitStage` 变体）。它复制基础管线的绑定组布局、顶点格式、颜色目标状态、拓扑、多边形模式、
+   剔除和 push constant 大小，然后把着色器换成 `crythst:core/star`，定义 `STAR_MASK_ONLY`
+   （OIT stage 额外定义 `OIT` 等宏），并把深度状态设为
+   `DepthStencilState(GREATER_THAN_OR_EQUAL, writeDepth = false)`。`RenderType` 通过
+   `RenderSetup.nonOitBuilder(...)`（不透明）和
+   `RenderSetup.builder(StarRenderTypes::translucentPipeline)`（半透明）构建，管线布局绑定
+   `RenderPassLayouts.COLOR_DEPTH` / `COLOR_ONLY`。
 6. **提交叠加层**：第二次 `submitItem` 使用同样的几何与 pose，`FoilType.NONE`、
    `outlineColor = 0`。片元着色器先丢弃 `alpha < 0.05` 的像素，然后丢弃所有**非**纯黑
    效果掩码像素；只有“不透明近黑”像素会画成星空/紫色凹壁，并把 alpha 固定为 1。
@@ -176,9 +180,9 @@ star 模型不再是“把原模型的 RenderType 全部换掉、只画一遍”
 * **附魔光效**：真实模型那一遍负责 glint（使用原 `itemGlintRenderType`）；叠加层用
   `FoilType.NONE`，不会重复叠加或把 glint 画到非掩码区域。
 
-`CrythstRenderTypes` 放在 `net.minecraft.client.renderer.rendertype` 包里，是为了和
-`RenderType` 同包、直接调用包私有的 `RenderType.create(String, RenderSetup)`，避免 Mixin
-accessor 或反射。Fabric API 的 transitive access widener 也把该方法放宽为 public，但保留这个
+`CrythstRenderTypes` 放在 `net.minecraft.client.renderer.rendertype` 包里（26.4.1 新增包名），
+是为了和 `RenderType` 同包、直接调用包私有的 `RenderType.create(String, RenderSetup)`，避免
+Mixin accessor 或反射。Fabric API 的 transitive access widener 也把该方法放宽为 public，但保留这个
 桥接类可以让实现不依赖那条 widening。
 
 
@@ -240,7 +244,7 @@ accessor 或反射。Fabric API 的 transitive access widener 也把该方法放
   叠加层对真实模型深度做测试保证。
 * **glint 在真实模型那一遍**：星空窗口像素会被叠加层覆盖，因此星星本身不带附魔闪烁；星星之外
   的模型像素保留原版 glint。这是有意取舍，避免两层 glint 叠加。
-* 本实现针对 26.3 的 `SubmitNodeCollector#submitItem` 与 OIT 管线；升级 Minecraft 时需要重新
+* 本实现针对 26.4.1 的 `SubmitNodeCollector#submitItem` 与 OIT 管线；升级 Minecraft 时需要重新
   检查 `ItemQuads.split`、`RenderType#hasBlending` 和 `OitPipelineSet` 的语义。
 
 ---

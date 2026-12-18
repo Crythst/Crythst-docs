@@ -14,7 +14,7 @@ world:
 - The region returned host air (or host terrain) at every world position under
   a structure, so mobs could not see platform floors, walls, slabs, stairs,
   water or danger blocks.
-- In 26.3 `PathfindingContext` also consults `ServerLevel#getPathTypeCache()`,
+- In 26.4.1 `PathfindingContext` also consults `ServerLevel#getPathTypeCache()`,
   a 4096-entry cache keyed only by block position. Even after a structure
   arrives, a previously cached `OPEN` for host air would win.
 

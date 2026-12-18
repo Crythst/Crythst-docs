@@ -1,6 +1,6 @@
 # 运行时实体纹理
 
-本文介绍 `io.mikaple.crythst.client.textures.runtime` 中的运行时灰度纹理管线。它将灰度 PNG 转换为已着色的 `DynamicTexture`，立即通过原版 `TextureManager` 注册，并以 `Identifier` 或现成的 `RenderType` 形式提供给实体渲染使用。
+本文介绍 `io.mikaple.crythst.client.textures.runtime` 中的运行时灰度纹理管线。它将灰度 PNG 转换为已着色的 GPU 纹理，通过原版 `TextureProvider` 立即注册到 `TextureManager`，并以 `Identifier` 或现成的 `RenderType` 形式提供给实体渲染使用。
 
 该管线复用 [`GrayscaleColorizer`](grayscale-colorization.md) 中的纯 Java 遮罩运算。它从不触发资源包或数据包重载。
 
@@ -9,10 +9,10 @@
 | 文件 | 作用 |
 | --- | --- |
 | `client/textures/runtime/RuntimeTextureKey.java` | 纯 record：规范化颜色并构建确定性的动态标识符路径。不依赖 Minecraft。 |
-| `client/textures/runtime/RuntimeTextureCache.java` | 加载灰度 PNG、为其着色、创建 `DynamicTexture`、注册它，并管理其生命周期。 |
+| `client/textures/runtime/RuntimeTextureCache.java` | 加载灰度 PNG、通过 `TextureProvider<TintedState, TextureResources>` 着色并注册，管理其生命周期。 |
 | `client/textures/runtime/EntityGrayscaleTextures.java` | 面向实体的门面：`textureFor(...)` 以及 `armor`、`entityCutout`、`entitySolid`、`entityTranslucent`、物品变体。 |
 | `client/textures/runtime/RuntimeArmorTextures.java` | 可选的钻石盔甲演示；除非设置 JVM 属性，否则禁用。 |
-| `client/textures/runtime/mixin/EquipmentLayerRendererRuntimeTextureMixin.java` | 可选的 26.3 盔甲钩子，仅由 `crythst-texture.mixins.json` 加载。 |
+| `client/textures/runtime/mixin/EquipmentLayerRendererRuntimeTextureMixin.java` | 可选的 26.4.1 盔甲钩子，仅由 `crythst-texture.mixins.json` 加载。 |
 | `resources/crythst-texture.mixins.json` | 独立的 mixin 配置，由本仓库的 `fabric.mod.json` 注册。除非设置 JVM 属性，否则其中的演示保持禁用。 |
 | `test/.../RuntimeTextureCacheTest.java` | 纯键/标识符及着色工具集成测试。 |
 
@@ -60,30 +60,31 @@ EntityGrayscaleTextures.textureForAsync(mask, 0xFF55DDDD)
 * `ResourceManager` 重载机制
 * `TextureManager.registerForNextReload(...)`
 
-客户端 `ResourceManager` 的唯一用途是通过 `getResource(sourceId)` 读取灰度 PNG。读取资源不会启动重载。注册是直接、即时的 `TextureManager.register(id, texture)`。
+客户端 `ResourceManager` 的唯一用途是通过 `getResource(sourceId)` 读取灰度 PNG。读取资源不会启动重载。注册是直接、即时的 `TextureManager.registerProvider(id, provider)` 加 `getTexture(id)`。
 
 这与资源包重载不同：
 
 | 操作 | 作用 | 对生成纹理的影响 |
 | --- | --- | --- |
-| `/reload` 或资源包变更 | 重新读取包资源、模型、图集、着色器；原版纹理重载会重新运行 `ReloadableTexture` | 生成的 `DynamicTexture` **不是** `ReloadableTexture`，因此原版会跳过它们。它们保持注册状态。 |
+| `/reload` 或资源包变更 | 重新读取包资源、模型、图集、着色器；原版纹理重载会重新运行纹理 provider | 运行时 provider 不在重载快照中，因此生成的纹理保持注册状态。 |
 | `RuntimeTextureCache.get(...)` | 读取一张灰度 PNG、为像素着色、创建一个 GPU 纹理并注册 | 即时生效；下一帧可见 |
 | `RuntimeTextureCache.clear()` / `releaseAll()` | 注销并关闭生成的纹理 | 它们消失；下一次 `get` 会创建新纹理 |
 
 由于生成的纹理不可重载，它们在重载后也不会被重新上传。如果调用方在更改自己的调色板/配置后希望重新生成输出，则必须显式调用 `release(...)` 或 `clear()`。
 
-## 4. 26.3 上传细节
+## 4. 26.4.1 上传细节
 
-`DynamicTexture` 在 26.3 中改变了形态：
+Minecraft 26.4.1 移除了 `DynamicTexture` 和 `AbstractTexture`；纹理改为通过 `TextureProvider<State, Handle>` 解析，并由 `TextureHandle` 表示。
 
-* `DynamicTexture(Supplier<String>, NativeImage)` 构造函数会分配一个单 mip 的 **`RGBA8_UNORM`** GPU 纹理，并自行调用 `upload()` **一次**。不要再调用 `upload()`；否则会第二次上传。
+* `RuntimeTextureCache` 通过 `TextureManager.registerProvider(dynamicId, provider)` 注册 `TextureProvider<TintedState, TextureResources>`，并调用 `getTexture(dynamicId)` 强制解析，从而仍在下一渲染帧前完成上传。
+* provider 在 `prepareState(...)` 中加载灰度源、着色，并通过 `TextureResources.from2dImage(label, image)` 返回 RGBA 图像；`releaseTexture(...)` 关闭该 handle，CPU 侧 `NativeImage` 在 GPU 纹理创建后即被关闭。
 * `NativeImage.read(InputStream)` 始终返回 `Format.RGBA`，因此读取灰度或索引 PNG 时已经完成规范化。
-* 在 26.3 中，`NativeImage.getPixels()` 返回 **ARGB** int（它从内部 ABGR 布局转换而来）。因此着色直接采用 `GrayscaleColorizer` 使用的约定。
+* `NativeImage.getPixels()` 返回 **ARGB** int（它从内部 ABGR 布局转换而来）。因此着色直接采用 `GrayscaleColorizer` 使用的约定。
 * `NativeImage.setPixel(x, y, argb)` 在 GPU 上传前将 ARGB 转换为内部 ABGR 字节顺序。
-* **没有 mipmap**，也没有图集拼接。GPU 纹理只有一个 mip 级别，动态纹理使用原版 NEAREST/REPEAT 采样器。请绘制 UI 尺度或像素风格的盔甲遮罩，而不要期望 mip 过滤后的细节。
-* 源 PNG 自身的格式不会在 GPU 上保留：26.3 的 `DynamicTexture` 始终创建 RGBA8 纹理，因此缓存会显式重新编码为 `NativeImage.Format.RGBA`。
+* `TextureResources.from2dImage` 使用原版 NEAREST/REPEAT 采样器分配单 mip 的 **`RGBA8_UNORM`** 纹理。**没有 mipmap**，也没有图集拼接；请绘制 UI 尺度或像素风格的盔甲遮罩，而不要期望 mip 过滤后的细节。
+* 源 PNG 自身的格式不会在 GPU 上保留，因此缓存会显式重新编码为 `NativeImage.Format.RGBA`。
 
-缓存在着色后关闭解码后的源图像。生成的 `DynamicTexture` 在其生命周期内保留自己的 CPU 侧 RGBA 图像。
+缓存在着色后关闭解码后的源图像。已注册的 handle 负责持有 GPU 纹理直到释放。
 
 ## 5. 缓存键与标识符
 
@@ -106,7 +107,7 @@ record RuntimeTextureKey(String sourceId, int primaryColor, int outlineColor)
 * `getAsync(...)` 会检查 `Minecraft.isSameThread()`；在渲染线程上会立即完成，否则通过 `Minecraft.submit` 提交。
 * `clear()` 是异步安全的形式：它会在客户端线程上调度 `releaseAll()`。
 
-释放使用 `TextureManager.release(id)`，它会移除条目并调用 `AbstractTexture.close()`。缓存不会第二次调用 `DynamicTexture.close()`。
+释放使用 `TextureManager.release(id)`，它会移除条目并调用 provider 的 `releaseTexture(...)` 一次。缓存不会第二次关闭 handle。
 
 如果你的模组生成许多纹理，请注册关闭钩子：
 
@@ -115,7 +116,7 @@ ClientLifecycleEvents.CLIENT_STOPPING.register(client ->
         EntityGrayscaleTextures.clear());
 ```
 
-## 7. 26.3 中的钻石盔甲集成
+## 7. 26.4.1 中的钻石盔甲集成
 
 盔甲渲染基于渲染状态。`HumanoidArmorLayer` 提取 `HumanoidRenderState`，选择 `ArmorModelSet` 模型，并在 `submit` 中调用 `EquipmentLayerRenderer.renderLayers(...)`。没有可覆盖的 `bindTexture` 调用。
 
@@ -165,7 +166,7 @@ equipmentRenderer.renderLayers(
 -Dcrythst.runtimeTextures.diamondArmor=true
 ```
 
-该配置使用 `"required": false` 和 `"defaultRequire": 0`，因此如果 26.3 目标发生变化，钩子会记录警告而不是崩溃。未设置该属性时，钻石盔甲会通过完全原版的路径渲染。
+该配置使用 `"required": false` 和 `"defaultRequire": 0`，因此如果 26.4.1 目标发生变化，钩子会记录警告而不是崩溃。未设置该属性时，钻石盔甲会通过完全原版的路径渲染。
 
 此时 `RuntimeArmorTextures` 仅为 `minecraft:diamond` 人形盔甲层返回生成的纹理：
 
@@ -218,7 +219,7 @@ public void submit(EntityRenderState state, PoseStack poseStack,
 对于 `W x H` 像素的纹理：
 
 * GPU：`W * H * 4` 字节（一个 RGBA8 mip 级别）。
-* CPU：`DynamicTexture` 保留 `W * H * 4` 字节，另外在 ARGB 着色期间临时占用 `W * H * 4` 字节。
+* CPU：在着色/上传期间临时占用 `W * H * 4` 字节；`NativeImage` 在 `TextureResources.from2dImage` 上传后关闭。
 * 不分配图集页；每个唯一的 `(source, colours)` 都是独立的 GPU 纹理对象。
 
 示例：
@@ -232,11 +233,11 @@ public void submit(EntityRenderState state, PoseStack poseStack,
 
 缓存不会自动淘汰。如果颜色是数据驱动的（玩家染料、队伍颜色等），请限制调色板数量，或在某种颜色不再使用时调用 `release(...)`/`clear()`。
 
-## 10. 26.3 限制与注意事项
+## 10. 26.4.1 限制与注意事项
 
 * **仅限渲染线程。** GPU 上传和注册不能在 worker 线程上进行；请在那里使用 `getAsync`。
 * **没有 mipmap 或图集拼接。** 动态纹理是单级别的，不属于任何图集。动画纹理和 `.mcmeta` 数据不会应用。
-* **没有逐帧更新。** `get` 每个键只生成一次。对于动画输出，请保留 `DynamicTexture` 并自行调用 `setPixels` + `upload`；缓存 API 有意不暴露该能力。
+* **没有逐帧更新。** `get` 每个键只生成一次。动画输出需要自定义 `TextureProvider`/handle；缓存 API 有意不暴露该能力。
 * **无持久化。** 生成的纹理仅存在于内存中，不会写入磁盘或发送到客户端。
 * **无自动资源重载。** 更改磁盘上的源 PNG 不会生效，直到资源管理器看到它（通常在资源包重载后），并且缓存条目被释放并重新生成。
 * **标识符确定性基于输入。** id 仅取决于源标识符字符串和规范化颜色，而不取决于文件内容。

@@ -87,13 +87,13 @@ Volumes over the per-structure cap keep the legacy cuboid fallback. The total
 cap is a soft cap: existing snapshots are kept, new or enlarged replacements are
 skipped.
 
-## 26.3 rendering API
+## 26.4.1 rendering API
 
 The renderer is invoked from `LevelRenderEvents.BEFORE_GIZMOS`. The event gives an
 identity `PoseStack` and a `SubmitNodeCollector`; geometry is camera-relative and
 must not use absolute world coordinates.
 
-Per block state, the 26.3 path is:
+Per block state, the 26.4.1 path is:
 
 1. `Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(state)`
    to resolve a `BlockStateModel`.

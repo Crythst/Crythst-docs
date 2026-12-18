@@ -7,7 +7,7 @@ Crythst 物理结构是世界空间中的刚体。它们的方块不属于宿主
 - `PathNavigation` 通过 `ChunkSource#getChunkNow` 构建 `PathNavigationRegion`。
 - `WalkNodeEvaluator` 向该区域询问 `getBlockState`、`getFluidState`、`getBlockCollisions` 和地板高度。
 - 该区域在结构下方的每个世界位置都返回宿主空气（或宿主地形），因此生物看不到平台地板、墙、台阶、楼梯、水或危险方块。
-- 在 26.3 中，`PathfindingContext` 还会查询 `ServerLevel#getPathTypeCache()`，这是一个仅按方块位置键控的 4096 项缓存。即使结构已经到达，先前为宿主空气缓存的 `OPEN` 仍然会胜出。
+- 在 26.4.1 中，`PathfindingContext` 还会查询 `ServerLevel#getPathTypeCache()`，这是一个仅按方块位置键控的 4096 项缓存。即使结构已经到达，先前为宿主空气缓存的 `OPEN` 仍然会胜出。
 
 桥接层修复了这两层，同时不把结构方块移入宿主区块网格，也不加载区块。
 

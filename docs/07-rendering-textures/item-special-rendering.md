@@ -143,12 +143,17 @@ submits twice for **the same set of geometry and the same pose**:
    `BakedQuad.MaterialInfo.itemRenderType()`, selecting based on whether the original quad is transparent:
    * Original quad does not blend → `crythst_star` (opaque, goes into the solid stage);
    * Original quad blends → `crythst_star_translucent` (blended, goes into the translucent stage).
-5. **Pipeline**: `StarRenderTypes.buildPipeline()` copies the binding groups, vertex format, color target format/blending, culling, and so on of `RenderPipelines.ITEM_CUTOUT` /
-   `ITEM_TRANSLUCENT`, changing only the shader to
-   `crythst:core/star`, defining `STAR_MASK_ONLY`, and changing the depth state to
-   `DepthStencilState(GREATER_THAN_OR_EQUAL, writeDepth = false)`.
-   The translucent variant additionally carries an `OitPipelineSet`, so when `useImprovedTransparency` (OIT) is enabled
-   it will not crash due to a missing OIT pipeline.
+5. **Pipeline**: `StarRenderTypes.buildPipeline()` starts from
+   `RenderPipelines.item(new RenderPipelines.ItemParameters(variant, stage))`, choosing the
+   cutout variant for opaque quads and the translucent variant for blended quads (including the
+   non-OIT `null` stage and per-`OitStage` variants). It copies the base bind-group layouts,
+   vertex formats, color target states, topology, polygon mode, culling and push-constant size,
+   then changes the shaders to `crythst:core/star`, defines `STAR_MASK_ONLY` (plus the `OIT`
+   defines for OIT stages), and sets the depth state to
+   `DepthStencilState(GREATER_THAN_OR_EQUAL, writeDepth = false)`. The `RenderType` is built with
+   `RenderSetup.nonOitBuilder(...)` for the opaque variant and
+   `RenderSetup.builder(StarRenderTypes::translucentPipeline)` for the translucent variant; the
+   pipeline layout binds `RenderPassLayouts.COLOR_DEPTH` / `COLOR_ONLY`.
 6. **Submit the overlay**: the second `submitItem` uses the same geometry and pose, with `FoilType.NONE` and
    `outlineColor = 0`. The fragment shader first discards pixels with `alpha < 0.05`, then discards all **non** pure-black
    effect-mask pixels; only "opaque near-black" pixels are drawn as the starfield/purple recessed walls, with alpha forced to 1.
@@ -176,10 +181,11 @@ submits twice for **the same set of geometry and the same pose**:
 * **Enchantment glint**: the real-model pass handles glint (using the original `itemGlintRenderType`); the overlay uses
   `FoilType.NONE`, so it neither stacks a second glint nor draws glint into non-mask regions.
 
-`CrythstRenderTypes` is placed in the `net.minecraft.client.renderer.rendertype` package so that it is in the same package as
-`RenderType` and can call the package-private `RenderType.create(String, RenderSetup)` directly, avoiding a Mixin
-accessor or reflection. Fabric API's transitive access widener also widens that method to public, but keeping this
-bridge class lets the implementation avoid depending on that widening.
+`CrythstRenderTypes` is placed in the `net.minecraft.client.renderer.rendertype` package (added in 26.4.1)
+so that it is in the same package as `RenderType` and can call the package-private
+`RenderType.create(String, RenderSetup)` directly, avoiding a Mixin accessor or reflection. Fabric API's
+transitive access widener also widens that method to public, but keeping this bridge class lets the
+implementation avoid depending on that widening.
 
 
 ---
@@ -240,7 +246,7 @@ Key points:
   the overlay testing against the real model's depth.
 * **Glint is in the real-model pass**: starfield window pixels are covered by the overlay, so the stars themselves have no enchantment shimmer; model pixels outside the stars
   retain the vanilla glint. This is an intentional trade-off to avoid stacking two glint layers.
-* This implementation targets 26.3's `SubmitNodeCollector#submitItem` and the OIT pipeline; when upgrading Minecraft you need to re-check
+* This implementation targets 26.4.1's `SubmitNodeCollector#submitItem` and the OIT pipeline; when upgrading Minecraft you need to re-check
   the semantics of `ItemQuads.split`, `RenderType#hasBlending`, and `OitPipelineSet`.
 
 ---

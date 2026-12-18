@@ -361,7 +361,7 @@ Structure lighting adds bounded work:
 Sable's `SubLevelBatchedTerrainRenderer` goes one step further: it reuses the
 vanilla section meshes and issues GPU draws through `ChunkSectionsToRender`, so
 the CPU does not replay vertices at all. Crythst structures do not own a
-`SectionRenderDispatcher` mesh, and the 26.3 public API does not expose a way to
+`SectionRenderDispatcher` mesh, and the 26.4.1 public API does not expose a way to
 register arbitrary structure sections as terrain chunks. This renderer therefore
 uses the next-best fully supported path: cached CPU vertices replayed through
 `submitCustomGeometry`. It removes the per-block model resolution and submit
@@ -466,7 +466,7 @@ the per-block renderer.
   can show the old layer-selection behaviour until its section cache is ready.
   On the first frame or two of a very large structure, distant pending sections
   may pop in.
-* **No Sodium-specific path.** This renderer uses only the vanilla 26.3
+* **No Sodium-specific path.** This renderer uses only the vanilla 26.4.1
   `SubmitNodeCollector` API, so it works with the vanilla renderer; a Sodium
   backend would need its own integration.
 * **Translucent ordering is section-granular.** Sections are sorted
@@ -478,9 +478,9 @@ the per-block renderer.
   it and fall back. The budget and per-frame build cap are constants in
   `StructureBatchCache`/`BatchedStructureRenderer`.
 
-## 26.3 API notes
+## 26.4.1 API notes
 
-The implementation uses the same 26.3 primitives as sable, but not the
+The implementation uses the same 26.4.1 primitives as sable, but not the
 renderpearl terrain pipeline, because Crythst structures do not own
 `SectionRenderDispatcher` meshes:
 
@@ -500,4 +500,4 @@ renderpearl terrain pipeline, because Crythst structures do not own
   lets the replay avoid the allocating `addVertex(Pose, ...)` /
   `setNormal(Pose, ...)` defaults.
 
-No 26.3 API blocker was found for a full vertex cache.
+No 26.4.1 API blocker was found for a full vertex cache.

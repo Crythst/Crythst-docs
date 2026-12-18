@@ -439,7 +439,7 @@ stencil attachment 参数。因此本项目使用 **mask attachment + composite*
 ### 目标端可见性
 
 `PortalSectionVisibility` 只能从主相机已有的 `ViewArea` 存储里选 section，
-不会把共享 `ViewArea` 移到目标端（26.3 移动中心会重置 section mesh）。
+不会把共享 `ViewArea` 移到目标端（26.4.1 移动中心会重置 section mesh）。
 因此目标端必须已经在主相机渲染距离内且已加载；远距离目标端、跨维度目标端仍需
 独立的 `ViewArea` / chunk ticket。
 

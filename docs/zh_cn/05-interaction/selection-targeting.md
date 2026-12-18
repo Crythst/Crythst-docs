@@ -69,7 +69,7 @@ public BlockHitResult clip(ClipContext context) {
 所有点击路径都是服务端权威的，并使用相同的射线检测：
 
 - **挖掘。** `ClientPreAttackCallback` 读取当前 `StructureBlockHitResult` 并发送 `MINE`。服务端从自己的眼睛位置和 `PlayerGravity.lookDirection(player)` 重新射线检测，检查真实方块遮挡，并调用 `StructureInteraction.breakBlock`。
-- **放置。** `StructurePlacementMixin` 在 `MultiPlayerGameMode.useItemOn` 头部、26.3 客户端预测之前运行。对于结构命中，它会消费点击并只发送 `PLACE`，因此原版从不在客户端运行 `BlockItem.place`，也不会出现幽灵方块或重复的放置音效。服务端从真实的 `BlockPlaceContext` 解析方块状态，包括楼梯/台阶/原木朝向。
+- **放置。** `StructurePlacementMixin` 在 `MultiPlayerGameMode.useItemOn` 头部、26.4.1 客户端预测之前运行。对于结构命中，它会消费点击并只发送 `PLACE`，因此原版从不在客户端运行 `BlockItem.place`，也不会出现幽灵方块或重复的放置音效。服务端从真实的 `BlockPlaceContext` 解析方块状态，包括楼梯/台阶/原木朝向。
 - **拾取方块。** `StructurePickBlockMixin` 在 `Minecraft.pickBlockOrEntity` 头部运行。对于结构命中，它发送 `PICK` 或 `PICK_WITH_DATA`（Ctrl）并取消原版逻辑，因此不会为空气位置发送 `ServerboundPickItemFromBlockPacket`。服务端解析存储的状态，并通过 invoker 调用原版私有方法 `ServerGamePacketListenerImpl#tryPickItem`。
 - **命令。** `/crythstmine` 和 `/crythstplace` 为诊断目的调用相同的 `StructureInteraction` 方法。
 

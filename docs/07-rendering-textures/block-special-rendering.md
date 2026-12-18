@@ -263,21 +263,21 @@ Keep the shader's light/overlay inputs consistent with the values passed to
 - The manager skips submission when there is no level, no cached blocks, or no
   registered renderers.
 
-## 26.3 API notes
+## 26.4.1 API notes
 
 - `LightCoordsUtil` is `net.minecraft.util.LightCoordsUtil` (common jar).
   `getLightCoords(BlockAndLightGetter, BlockPos)` and `max(int, int)` are used
-  here. `BlockState#isSolidRender()` is the no-argument form in 26.3.
+  here. `BlockState#isSolidRender()` is the no-argument form in 26.4.1.
 - `ItemModelResolver#updateForNonLiving` requires an `Entity`; a `LocalPlayer`
   is used. `updateForTopItem` is the alternative if you have a `Level`,
   `ItemOwner`, and seed.
-- `ItemStackRenderState#submit` has the 26.3 five-argument signature
+- `ItemStackRenderState#submit` has the 26.4.1 five-argument signature
   `(PoseStack, SubmitNodeCollector, int light, int overlay, int outlineColor)`.
 - `ClientChunkCache#getChunkNow(int, int)` returns a nullable `LevelChunk` and
   never forces a load. `ChunkAccess#findBlocks` uses
   `LevelChunkSection#maybeHas` to skip sections whose palette cannot contain a
   registered block.
-- `LevelRenderContext#poseStack()` is nullable in the Fabric API, but Fabric's
+- `LevelSubmitContext#poseStack()` is nullable in the Fabric API, but Fabric's
   `LevelRendererMixin` installs the identity `PoseStack` created at the start of
   `submitFeatures` before `BEFORE_GIZMOS` runs. The collector is the level's
   `SubmitNodeStorage`.

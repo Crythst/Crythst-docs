@@ -72,7 +72,7 @@ BlockEntity be = blockVoxelVolume.level().getBlockEntity(new BlockPos(x, y, z));
 CompoundTag nbt = be.saveWithFullMetadata(blockVoxelVolume.level().registryAccess());
 ```
 
-`saveWithFullMetadata(HolderLookup.Provider)`（26.3）包含 `id`、`x`、`y`、`z`
+`saveWithFullMetadata(HolderLookup.Provider)`（26.4.1）包含 `id`、`x`、`y`、`z`
 以及方块实体的自定义数据。`saveCustomOnly` 对于未来的原地重新附加来说已经足够，但会丢失自描述元数据；Crythst 使用完整形式。`MutableVoxelVolume` 没有方块实体来源。
 
 ## 恢复行为

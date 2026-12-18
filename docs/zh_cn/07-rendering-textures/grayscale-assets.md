@@ -1,6 +1,6 @@
 # 原版钻石灰度资源
 
-本文介绍 `src/main/resources/assets/crythst/textures/test/` 下的测试资源集。其中包含转换为严格灰度遮罩的原版 Minecraft 26.3 钻石装备与武器纹理、若干运行时着色公式的输出，以及一张总览图（contact sheet）。
+本文介绍 `src/main/resources/assets/crythst/textures/test/` 下的测试资源集。其中包含转换为严格灰度遮罩的原版 Minecraft 26.4.1 钻石装备与武器纹理、若干运行时着色公式的输出，以及一张总览图（contact sheet）。
 
 这些遮罩是实体与装备渲染所使用的运行时纹理缓存的输入格式：单个灰度遮罩会在内存中按调色板着色并缓存结果，而不是为每种颜色各附带一张纹理。像素运算位于 `io.mikaple.crythst.client.textures.GrayscaleColorizer`；公式的深入说明参见 [`grayscale-colorization.md`](grayscale-colorization.md)。
 
@@ -29,7 +29,7 @@ src/main/resources/assets/crythst/textures/test/
 
 ## 2. 源纹理
 
-源文件从映射后的 26.3 jar 中的 `assets/minecraft/textures/...` 读取：
+源文件从映射后的 26.4.1 jar 中的 `assets/minecraft/textures/...` 读取：
 
 | Minecraft jar 中的源文件 | 灰度输出 | 尺寸 |
 | --- | --- | --- |
@@ -145,7 +145,7 @@ python3 tools/grayscale_assets.py
 python3 tools/grayscale_assets.py --check
 ```
 
-当映射后的 jar 位于其他位置时，使用 `--jar <path>`。默认路径是本项目使用的 26.3 Fabric Loom 缓存。
+当映射后的 jar 位于其他位置时，使用 `--jar <path>`。默认路径是本项目使用的 26.4.1 Fabric Loom 缓存。
 
 最后运行资源测试：
 

@@ -23,7 +23,7 @@ const enNav = [
   },
   { text: 'API', link: '/09-advanced/api' },
   { text: 'Contribute', link: 'https://github.com/Crythst/Crythst-docs' },
-  { text: '26.3', items: [{ text: 'Fabric 26.3', link: '/' }] },
+  { text: '26.4.1', items: [{ text: 'Fabric 26.4.1', link: '/' }] },
   { text: 'GitHub', link: 'https://github.com/Crythst/Crythst-docs' }
 ]
 
@@ -38,7 +38,7 @@ const zhNav = [
   },
   { text: 'API', link: '/zh_cn/09-advanced/api' },
   { text: '参与贡献', link: 'https://github.com/Crythst/Crythst-docs' },
-  { text: '26.3', items: [{ text: 'Fabric 26.3', link: '/zh_cn/' }] },
+  { text: '26.4.1', items: [{ text: 'Fabric 26.4.1', link: '/zh_cn/' }] },
   { text: 'GitHub', link: 'https://github.com/Crythst/Crythst-docs' }
 ]
 

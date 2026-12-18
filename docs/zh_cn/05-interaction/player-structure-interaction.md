@@ -173,7 +173,7 @@ io.mikaple.crythst.integration.minecraft.interaction.client.ClientStructureInter
 
 这会注册 `ClientPreAttackCallback` 和原版轮廓覆盖。`ClientLevelClipMixin` 添加 `ClientLevel.clip(ClipContext)`；原版拾取、轮廓提取和交互现在都在 `Minecraft.hitResult` 中观察同一个 `StructureBlockHitResult`。攻击前钩子通过 `ClientStructureSelection.current(...)` 读取该命中；它不会再次射线检测第二个目标。前方有真实方块或实体意味着当前命中不是结构命中，原版会保留该点击。当没有活动的结构目标时，`SHOVEL_WATER` 仍会回退到真实流体裁剪。
 
-右键由 `StructurePlacementMixin` 在 `MultiPlayerGameMode.useItemOn` 头部拦截，位于 26.3 的客户端预测运行之前。当命中是 `StructureBlockHitResult` 时，点击会被消费并发送一个 payload：方块物品、刷怪蛋、物品展示框和已注册实体物品发送 `PLACE`，空手、工具、桶、食物和其他物品发送 `USE`。原版从不在客户端运行 `BlockItem.place`/`SpawnEggItem.useOn`，也从不为结构位置发送使用方块数据包，从而避免一 tick 的真实世界幽灵方块和重复的本地音效。
+右键由 `StructurePlacementMixin` 在 `MultiPlayerGameMode.useItemOn` 头部拦截，位于 26.4.1 的客户端预测运行之前。当命中是 `StructureBlockHitResult` 时，点击会被消费并发送一个 payload：方块物品、刷怪蛋、物品展示框和已注册实体物品发送 `PLACE`，空手、工具、桶、食物和其他物品发送 `USE`。原版从不在客户端运行 `BlockItem.place`/`SpawnEggItem.useOn`，也从不为结构位置发送使用方块数据包，从而避免一 tick 的真实世界幽灵方块和重复的本地音效。
 
 中键由 `StructurePickBlockMixin` 在 `Minecraft.pickBlockOrEntity` 头部拦截。结构命中会发送 `PICK` 或 `PICK_WITH_DATA` 并取消原版逻辑，因此不会为空气位置发送 `ServerboundPickItemFromBlockPacket`。
 
@@ -333,7 +333,7 @@ hit.distance();         // world-space distance from the ray origin
 
 ### 4.3 铲子 + 水
 
-- 主手必须匹配 `ItemTags.SHOVELS`（26.3 中没有 `ShovelItem` 类）。
+- 主手必须匹配 `ItemTags.SHOVELS`（26.4.1 中没有 `ShovelItem` 类）。
 - 服务端使用 `PlayerGravity.lookDirection(player)`、`ClipContext.Block.OUTLINE` / `ClipContext.Fluid.ANY` 重新射线检测流体。
 - 需要非空的水流体（`fluid.is(FluidTags.WATER)`）。
 - 后坐力为 `-look * 0.55 * shovelWaterReaction` 加上
@@ -394,7 +394,7 @@ StructureEntityPlacement.register(MyItems.SEAT, context -> {
 
 它不携带坐标，也不携带方块状态。服务端根据玩家服务端眼睛位置和视线向量重新运行权威射线检测，因此修改过的客户端无法指定任意结构/体素或强制朝向。`PLACE` 会根据服务端当前主手物品堆、服务端视线方向和服务器解析的命中面重新计算放置状态，然后应用与方块回调相同的占位/遮挡检查。
 
-注册使用 26.3 签名：
+注册使用 26.4.1 签名：
 
 ```java
 PayloadTypeRegistry.serverboundPlay().register(

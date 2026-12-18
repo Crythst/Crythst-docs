@@ -60,7 +60,7 @@ frame.execute
 目标通道使用以下 RenderPearl/Fabric API 接口：
 
 - `FrameGraphBuilder` / `FramePass` / `ResourceHandle`
-- `RenderPassDescriptor`，带有主 `GpuTextureView` 颜色和深度附件，以及限定到开口边界的 `RenderPass.RenderArea`
+- `RenderPassDescriptor.builder(Supplier<String>, RenderPassLayout)`，通过 `withAttachment(...)` 绑定主 `GpuTextureView` 颜色和深度附件，以及限定到开口边界的 `RenderPass.RenderArea`；`RenderSystem.getCompiledPipeline(pipeline, subpass)` 通过 `RenderPassLayouts.COLOR_DEPTH` / `COLOR_ONLY` 选择管线布局
 - `ChunkSectionsToRender.renderGroup` 和 `FeatureRenderDispatcher.PreparedFrame`
 - `SkyRenderer.render`、`FogRenderer`、`GlobalSettingsUniform`、`ProjectionMatrixBuffer`
 - `CommandEncoder.copyTextureToTexture` 和 `CommandEncoder.clearColorTexture`
@@ -207,7 +207,7 @@ public record DepthStencilState(
 2. **跨维度渲染需要第二个客户端层级。**
    客户端只有一个 `Minecraft.level`/`ClientLevel`；`PortalSnapshot.viewableIn` 会过滤跨维度目标。传送可用；渲染不可用。
 3. **远距离目标 section 需要单独的视图区域/ticket。**
-   在 26.3 中移动共享 `ViewArea` 会重置 section 网格。本次重写刻意不这样做；单独的目标 `ViewArea` 属于未来工作。
+   在 26.4.1 中移动共享 `ViewArea` 会重置 section 网格。本次重写刻意不这样做；单独的目标 `ViewArea` 属于未来工作。
 4. **限定范围的天空需要原始 GL 或重写的天空通道。**
    `SkyRenderer.render` 在其私有目标周围硬编码了一个全屏渲染通道。因此该通道保留全帧快照/合成。
 5. **OIT 和高级特性阶段未镜像到目标通道。**

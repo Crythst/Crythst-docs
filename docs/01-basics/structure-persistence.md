@@ -83,7 +83,7 @@ BlockEntity be = blockVoxelVolume.level().getBlockEntity(new BlockPos(x, y, z));
 CompoundTag nbt = be.saveWithFullMetadata(blockVoxelVolume.level().registryAccess());
 ```
 
-`saveWithFullMetadata(HolderLookup.Provider)` (26.3) includes `id`, `x`, `y`, `z`
+`saveWithFullMetadata(HolderLookup.Provider)` (26.4.1) includes `id`, `x`, `y`, `z`
 and the block entity's custom data. `saveCustomOnly` would be enough for a future
 in-place reattachment but would lose the self-describing metadata; Crythst uses
 the full form. `MutableVoxelVolume` has no block-entity source.

@@ -2,9 +2,9 @@
 
 This document describes the runtime grayscale texture pipeline in
 `io.mikaple.crythst.client.textures.runtime`. It turns a grayscale PNG into a
-tinted `DynamicTexture`, registers it immediately with the vanilla
-`TextureManager`, and exposes it as an `Identifier` or a ready-made
-`RenderType` for entity rendering.
+tinted GPU texture through a vanilla `TextureProvider`, registers it
+immediately with the vanilla `TextureManager`, and exposes it as an `Identifier`
+or a ready-made `RenderType` for entity rendering.
 
 The pipeline reuses the pure-Java mask maths from
 [`GrayscaleColorizer`](grayscale-colorization.md). It never triggers a resource
@@ -15,10 +15,10 @@ pack or data pack reload.
 | File | Role |
 | --- | --- |
 | `client/textures/runtime/RuntimeTextureKey.java` | Pure record: normalises colours and builds the deterministic dynamic identifier path. No Minecraft dependency. |
-| `client/textures/runtime/RuntimeTextureCache.java` | Loads the grayscale PNG, tints it, creates a `DynamicTexture`, registers it, and owns its lifetime. |
+| `client/textures/runtime/RuntimeTextureCache.java` | Loads the grayscale PNG, tints it in a `TextureProvider<TintedState, TextureResources>`, registers it, and owns its lifetime. |
 | `client/textures/runtime/EntityGrayscaleTextures.java` | Entity-facing facade: `textureFor(...)` plus `armor`, `entityCutout`, `entitySolid`, `entityTranslucent`, item variants. |
 | `client/textures/runtime/RuntimeArmorTextures.java` | Opt-in diamond-armor demonstration; disabled unless a JVM property is set. |
-| `client/textures/runtime/mixin/EquipmentLayerRendererRuntimeTextureMixin.java` | Optional 26.3 armor hook, loaded only by `crythst-texture.mixins.json`. |
+| `client/textures/runtime/mixin/EquipmentLayerRendererRuntimeTextureMixin.java` | Optional 26.4.1 armor hook, loaded only by `crythst-texture.mixins.json`. |
 | `resources/crythst-texture.mixins.json` | Separate mixin config, registered by this repository's `fabric.mod.json`. The demo inside it stays disabled unless the JVM property is set. |
 | `test/.../RuntimeTextureCacheTest.java` | Pure key/identifier and colorizer integration tests. |
 
@@ -77,7 +77,7 @@ This is different from a resource-pack reload:
 
 | Operation | What it does | Effect on generated textures |
 | --- | --- | --- |
-| `/reload` or resource-pack change | Re-reads pack resources, models, atlases, shaders; vanilla texture reload re-runs `ReloadableTexture`s | Generated `DynamicTexture`s are **not** `ReloadableTexture`s, so vanilla skips them. They remain registered. |
+| `/reload` or resource-pack change | Re-reads pack resources, models, atlases, shaders; vanilla texture reload re-runs texture providers | Runtime providers are registered outside the reload snapshot, so the generated textures remain registered. |
 | `RuntimeTextureCache.get(...)` | Reads one grayscale PNG, tints pixels, creates one GPU texture, registers it | Immediate; visible next frame |
 | `RuntimeTextureCache.clear()` / `releaseAll()` | Unregisters and closes generated textures | They disappear; next `get` creates a new texture |
 
@@ -85,29 +85,36 @@ Because the generated textures are not reloadable, they also do not get
 re-uploaded after a reload. If a caller wants regenerated output after changing
 its own palette/config, it must call `release(...)` or `clear()` explicitly.
 
-## 4. 26.3 upload details
+## 4. 26.4.1 upload details
 
-`DynamicTexture` changed shape in 26.3:
+Minecraft 26.4.1 removed `DynamicTexture` and `AbstractTexture`; textures are
+resolved through `TextureProvider<State, Handle>` and represented by a
+`TextureHandle`.
 
-* The `DynamicTexture(Supplier<String>, NativeImage)` constructor allocates a
-  single-mip **`RGBA8_UNORM`** GPU texture and calls `upload()` **once** itself.
-  Do not call `upload()` again; doing so would upload a second time.
+* `RuntimeTextureCache` registers a `TextureProvider<TintedState, TextureResources>`
+  via `TextureManager.registerProvider(dynamicId, provider)` and forces
+  resolution with `getTexture(dynamicId)` so the upload can still happen before
+  the next render frame.
+* The provider loads the grayscale source in `prepareState(...)`, tints it, and
+  returns the RGBA image wrapped by `TextureResources.from2dImage(label, image)`.
+  `releaseTexture(...)` closes that handle; the CPU-side `NativeImage` is closed
+  as soon as the GPU texture has been created.
 * `NativeImage.read(InputStream)` always returns `Format.RGBA`, so reading a
   grayscale or indexed PNG is already normalised.
-* `NativeImage.getPixels()` returns **ARGB** ints in 26.3 (it converts from the
-  internal ABGR layout). Tinting is therefore done directly in the convention
-  used by `GrayscaleColorizer`.
+* `NativeImage.getPixels()` returns **ARGB** ints (it converts from the internal
+  ABGR layout). Tinting is therefore done directly in the convention used by
+  `GrayscaleColorizer`.
 * `NativeImage.setPixel(x, y, argb)` converts ARGB to the internal ABGR byte
   order before the GPU upload.
-* There are **no mipmaps** and no atlas stitching. The GPU texture has one mip
-  level, and the dynamic texture uses the vanilla NEAREST/REPEAT sampler. Draw
-  UI-scale or pixel-art armor masks rather than expecting mip-filtered detail.
-* The source PNG's own format is not preserved on the GPU: 26.3's
-  `DynamicTexture` always creates an RGBA8 texture, so the cache re-encodes to
-  `NativeImage.Format.RGBA` explicitly.
+* `TextureResources.from2dImage` allocates a single-mip **`RGBA8_UNORM`** texture
+  using the vanilla NEAREST/REPEAT sampler. There are **no mipmaps** and no
+  atlas stitching; draw UI-scale or pixel-art armor masks rather than expecting
+  mip-filtered detail.
+* The source PNG's own format is not preserved on the GPU, so the cache
+  re-encodes to `NativeImage.Format.RGBA` explicitly.
 
-The cache closes the decoded source image after tinting. The resulting
-`DynamicTexture` keeps its own CPU-side RGBA image for the texture's lifetime.
+The cache closes the decoded source image after tinting. The registered handle
+owns the GPU texture until it is released.
 
 ## 5. Cache key and identifier
 
@@ -142,8 +149,8 @@ with the GPU:
 * `clear()` is the asynchronous-safe form: it schedules `releaseAll()` on the
   client thread.
 
-Release uses `TextureManager.release(id)`, which removes the entry and calls
-`AbstractTexture.close()`. The cache does not call `DynamicTexture.close()` a
+Release uses `TextureManager.release(id)`, which removes the entry and calls the
+provider's `releaseTexture(...)` once. The cache does not close the handle a
 second time.
 
 Register a shutdown hook if your mod generates many textures:
@@ -153,7 +160,7 @@ ClientLifecycleEvents.CLIENT_STOPPING.register(client ->
         EntityGrayscaleTextures.clear());
 ```
 
-## 7. Diamond armor integration in 26.3
+## 7. Diamond armor integration in 26.4.1
 
 Armor rendering is render-state based. `HumanoidArmorLayer` extracts a
 `HumanoidRenderState`, picks an `ArmorModelSet` model, and calls
@@ -215,7 +222,7 @@ Then set:
 -Dcrythst.runtimeTextures.diamondArmor=true
 ```
 
-The config uses `"required": false` and `"defaultRequire": 0`, so if the 26.3
+The config uses `"required": false` and `"defaultRequire": 0`, so if the 26.4.1
 target changes the hook logs a warning instead of crashing. With the property
 unset, diamond armor is rendered by the exact vanilla path.
 
@@ -282,8 +289,8 @@ approach; it does not mutate the item atlas.
 For a texture of `W x H` pixels:
 
 * GPU: `W * H * 4` bytes (one RGBA8 mip level).
-* CPU: `W * H * 4` bytes retained by `DynamicTexture` plus `W * H * 4` bytes
-  transiently during ARGB tinting.
+* CPU: `W * H * 4` bytes transiently during tinting/upload; the `NativeImage`
+  is closed after `TextureResources.from2dImage` uploads it.
 * No atlas page is allocated; each unique `(source, colours)` is its own GPU
   texture object.
 
@@ -300,15 +307,15 @@ The cache does not evict automatically. If colors are data-driven (player dyes,
 team colors, etc.), bound the palette or call `release(...)`/`clear()` when a
 color is no longer used.
 
-## 10. 26.3 limitations and caveats
+## 10. 26.4.1 limitations and caveats
 
 * **Render thread only.** GPU upload and registration cannot happen on a worker
   thread; use `getAsync` from there.
 * **No mipmaps or atlas stitching.** Dynamic textures are single-level and not
   part of any atlas. Animated textures and `.mcmeta` data are not applied.
-* **No per-frame updates.** `get` generates once per key. For animated output,
-  keep the `DynamicTexture` around and call `setPixels` + `upload` yourself; the
-  cache API intentionally does not expose that.
+* **No per-frame updates.** `get` generates once per key. Animated output needs
+  a custom `TextureProvider`/handle; the cache API intentionally does not expose
+  that.
 * **No persistence.** Generated textures exist only in memory and are not
   written to disk or sent to clients.
 * **No automatic resource reload.** Changing the source PNG on disk has no

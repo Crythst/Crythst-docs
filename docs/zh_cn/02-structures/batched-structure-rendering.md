@@ -287,7 +287,7 @@ AABB 测试）、顶点重放，以及缓存构建期间每个方块状态一次
 
 Sable 的 `SubLevelBatchedTerrainRenderer` 更进一步：它复用原版 section 网格，并通过 `ChunkSectionsToRender` 发出 GPU 绘制，因此
 CPU 完全不需要重放顶点。Crythst 结构不拥有
-`SectionRenderDispatcher` 网格，而且 26.3 公共 API 没有暴露将任意结构 section 注册为地形区块的方法。因此此渲染器
+`SectionRenderDispatcher` 网格，而且 26.4.1 公共 API 没有暴露将任意结构 section 注册为地形区块的方法。因此此渲染器
 使用次优但完全受支持的路径：缓存的 CPU 顶点通过
 `submitCustomGeometry` 重放。它消除了逐方块模型解析和提交
 节点（主要开销），但仍然每帧触及每个可见顶点一次。未来的自定义 GPU 缓冲后端也可以消除该重放。
@@ -370,7 +370,7 @@ BatchedStructureRenderer.setVertexBudget(1_000_000L);
   `MAX_FALLBACK_BLOCKS_PER_FRAME` 个独立方块。回退使用
   模型级移动方块渲染类型，因此混合的实心/半透明方块在其 section 缓存准备好之前可能会表现出旧的层选择行为。
   在非常大的结构的第一两帧，远处的待处理 section 可能会突然出现。
-* **没有 Sodium 专用路径。** 此渲染器仅使用原版 26.3 的
+* **没有 Sodium 专用路径。** 此渲染器仅使用原版 26.4.1 的
   `SubmitNodeCollector` API，因此可与原版渲染器配合使用；Sodium
   后端需要自己的集成。
 * **半透明排序是 section 粒度的。** section 按远到近排序，
@@ -380,9 +380,9 @@ BatchedStructureRenderer.setVertexBudget(1_000_000L);
   结构，但几个同时存在的最坏情况 32,768 方块物理体可能会超过它并回退。预算和每帧构建上限是
   `StructureBatchCache`/`BatchedStructureRenderer` 中的常量。
 
-## 26.3 API 说明
+## 26.4.1 API 说明
 
-该实现使用与 sable 相同的 26.3 原语，但不使用
+该实现使用与 sable 相同的 26.4.1 原语，但不使用
 renderpearl 地形管线，因为 Crythst 结构不拥有
 `SectionRenderDispatcher` 网格：
 
@@ -402,4 +402,4 @@ renderpearl 地形管线，因为 Crythst 结构不拥有
   让重放避免使用会分配内存的 `addVertex(Pose, ...)` /
   `setNormal(Pose, ...)` 默认实现。
 
-没有发现 26.3 API 阻碍完整顶点缓存的实现。
+没有发现 26.4.1 API 阻碍完整顶点缓存的实现。

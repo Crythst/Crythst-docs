@@ -1,7 +1,7 @@
 # Seamless Portal Replication Roadmap Guide
 
 > Status: design guidance (2026-11-22)  
-> Applies to: Crythst 0.1.0 / Minecraft 26.3 / Fabric  
+> Applies to: Crythst 0.1.0 / Minecraft 26.4.1 / Fabric  
 > Related: [Immersive Portal v1](immersive-portal.md) (current implementation), [TODO](https://github.com/Crythst/Crythst-lib/blob/main/TODO.md), [Architecture](../09-advanced/architecture.md)
 
 ## 0. Start with the Conclusion
@@ -97,7 +97,7 @@ The repository itself acknowledges these limitations: `08-portals/immersive-port
 
 **Notes:**
 
-- 26.3 rendering is render-state extraction + framegraph; you cannot simply call `LevelRenderer.render` again and be done.
+- 26.4.1 rendering is render-state extraction + framegraph; you cannot simply call `LevelRenderer.render` again and be done.
 - You need to extract a separate `LevelRenderState` (or equivalent structure) for the target camera, especially:
   - `visibleSections` / `nearbyVisibleSections`
   - Visible entities, block entities
@@ -213,7 +213,7 @@ Key constraints:
   - `Q * rA = -rB`
 - Entrance velocity `-nA` maps to `+nB`, exiting from the outer side of the exit.
 
-### 4.3 Rendering Flow (26.3)
+### 4.3 Rendering Flow (26.4.1)
 
 ```text
 主帧:
@@ -237,7 +237,7 @@ Key constraints:
 Key points:
 
 1. **Do not reuse the main camera's `LevelRenderState`**. You must extract the target world state for the target camera.
-2. **Do not move the shared `ViewArea`**. In 26.3, section storage resets meshes when the center changes; the target camera needs its own visible set/storage view.
+2. **Do not move the shared `ViewArea`**. In 26.4.1, section storage resets meshes when the center changes; the target camera needs its own visible set/storage view.
 3. **Near-plane clipping**: use the entrance plane as the clip plane to avoid seeing geometry behind the exit; when the camera is close to the plane, it must not disappear entirely.
 4. **Recursion**: stencil values increase per layer; check the current layer count before drawing nested portals and fall back when exceeding the limit.
 5. **Target world visibility**: the target side must already be loaded on the client; you need a chunk ticket / loading strategy, not "if it is in the main camera's ViewArea, it is there".
@@ -456,7 +456,7 @@ Log only one aggregated line at a time to avoid log spam:
 
 ## 9. Risks
 
-1. **26.3 render-state extraction changes quickly**: target camera extraction is the biggest uncertainty; build a minimal usable version first, then add entities/BE/particles.
+1. **26.4.1 render-state extraction changes quickly**: target camera extraction is the biggest uncertainty; build a minimal usable version first, then add entities/BE/particles.
 2. **Sodium/Iris**: stencil and shaderpack framegraphs may conflict; handle in M6, do not get stuck in M2.
 3. **Cross-dimension**: client world loading, chunk tickets, and entity sync are an independently large project; do not mix them into single-dimension rendering.
 4. **License**: reference implementations come from Apache-2.0 repositories but contain upstream lineage; audit per file before reuse.

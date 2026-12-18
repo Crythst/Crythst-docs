@@ -225,7 +225,7 @@ structure hit and vanilla keeps the click. `SHOVEL_WATER` still falls back to
 the real fluid clip when no structure target is active.
 
 Right-click is intercepted by `StructurePlacementMixin` at the head of
-`MultiPlayerGameMode.useItemOn`, before 26.3's client prediction runs. When the
+`MultiPlayerGameMode.useItemOn`, before 26.4.1's client prediction runs. When the
 hit is a `StructureBlockHitResult` the click is consumed and one payload is
 sent: `PLACE` for block items, spawn eggs, item frames and registered entity
 items, or `USE` for an empty hand, tools, buckets, food and other items.
@@ -461,7 +461,7 @@ server ticks.
 ### 4.3 Shovel + water
 
 - Main hand must match `ItemTags.SHOVELS` (there is no `ShovelItem` class in
-  26.3).
+  26.4.1).
 - The server re-raycasts fluids with `PlayerGravity.lookDirection(player)`,
   `ClipContext.Block.OUTLINE` / `ClipContext.Fluid.ANY`.
 - Requires a non-empty water fluid (`fluid.is(FluidTags.WATER)`).
@@ -572,7 +572,7 @@ an orientation. `PLACE` recomputes the placement state from the server's
 current main-hand stack, server-side look direction and the server-resolved hit
 face, then applies the same footprint/occlusion checks as the block callbacks.
 
-Registration uses the 26.3 signatures:
+Registration uses the 26.4.1 signatures:
 
 ```java
 PayloadTypeRegistry.serverboundPlay().register(

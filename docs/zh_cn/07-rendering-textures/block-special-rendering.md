@@ -180,12 +180,12 @@ SpecialBlockRenderers.register(MyBlocks.HOLOGRAM,
 - `ItemModelBlockRenderer` 的 `ItemStackRenderState` 是渲染线程状态。不要从其他线程调用 `submit`。
 - 当没有关卡、没有缓存方块或没有已注册渲染器时，管理器会跳过提交。
 
-## 26.3 API 说明
+## 26.4.1 API 说明
 
-- `LightCoordsUtil` 是 `net.minecraft.util.LightCoordsUtil`（common jar）。此处使用了 `getLightCoords(BlockAndLightGetter, BlockPos)` 和 `max(int, int)`。在 26.3 中，`BlockState#isSolidRender()` 是无参数形式。
+- `LightCoordsUtil` 是 `net.minecraft.util.LightCoordsUtil`（common jar）。此处使用了 `getLightCoords(BlockAndLightGetter, BlockPos)` 和 `max(int, int)`。在 26.4.1 中，`BlockState#isSolidRender()` 是无参数形式。
 - `ItemModelResolver#updateForNonLiving` 需要一个 `Entity`；这里使用的是 `LocalPlayer`。如果你有 `Level`、`ItemOwner` 和种子，`updateForTopItem` 是替代方案。
-- `ItemStackRenderState#submit` 在 26.3 中的签名是五参数形式 `(PoseStack, SubmitNodeCollector, int light, int overlay, int outlineColor)`。
+- `ItemStackRenderState#submit` 在 26.4.1 中的签名是五参数形式 `(PoseStack, SubmitNodeCollector, int light, int overlay, int outlineColor)`。
 - `ClientChunkCache#getChunkNow(int, int)` 返回可为空的 `LevelChunk`，且从不强制加载。`ChunkAccess#findBlocks` 使用 `LevelChunkSection#maybeHas` 跳过调色板不可能包含已注册方块的区段。
-- 在 Fabric API 中，`LevelRenderContext#poseStack()` 可为空，但 Fabric 的 `LevelRendererMixin` 会在 `BEFORE_GIZMOS` 运行之前安装 `submitFeatures` 开始时创建的单位 `PoseStack`。收集器是关卡的 `SubmitNodeStorage`。
+- 在 Fabric API 中，`LevelSubmitContext#poseStack()` 可为空，但 Fabric 的 `LevelRendererMixin` 会在 `BEFORE_GIZMOS` 运行之前安装 `submitFeatures` 开始时创建的单位 `PoseStack`。收集器是关卡的 `SubmitNodeStorage`。
 - Fabric 在 `submitFeatures` 中间、gizmo 最终化之前注入 `BEFORE_GIZMOS`。`COLLECT_SUBMITS` 是文档中用于添加提交节点的通用钩子（在 `submitFeatures` 返回时注入）。两者使用相同的收集器，都能提交物品/方块几何体；如果未来的 Fabric 版本改变了 `BEFORE_GIZMOS`，只需将 `SpecialBlockRenderManager` 中的注册切换到 `COLLECT_SUBMITS`，而无需更改渲染器。
 - 相机相对提交使用 `LevelRenderState#cameraRenderState.pos`（该帧的渲染相机），仅在回退时使用 `Minecraft#gameRenderer.mainCamera().position()`。这与原版实体提交约定相同：事件姿态栈是单位矩阵，几何体通过 `blockPos - cameraPos` 平移。

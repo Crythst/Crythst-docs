@@ -107,7 +107,7 @@ All click paths are server-authoritative and use the same raycast:
   eye and `PlayerGravity.lookDirection(player)`, checks real-block occlusion and
   calls `StructureInteraction.breakBlock`.
 - **Placement.** `StructurePlacementMixin` runs at the head of
-  `MultiPlayerGameMode.useItemOn`, before 26.3 client prediction. For a
+  `MultiPlayerGameMode.useItemOn`, before 26.4.1 client prediction. For a
   structure hit it consumes the click and sends only `PLACE`, so vanilla never
   runs `BlockItem.place` on the client and no ghost block or duplicate place
   sound appears. The server resolves the block state from a real

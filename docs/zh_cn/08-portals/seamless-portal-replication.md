@@ -1,7 +1,7 @@
 # 无缝传送门复刻路线指南
 
 > 状态：设计指导（2026-11-22）  
-> 适用：Crythst 0.1.0 / Minecraft 26.3 / Fabric  
+> 适用：Crythst 0.1.0 / Minecraft 26.4.1 / Fabric  
 > 关联：[沉浸式传送门 v1](immersive-portal.md)（当前实现）、[TODO](https://github.com/Crythst/Crythst-lib/blob/main/TODO.md)、[架构](../09-advanced/architecture.md)
 
 ## 0. 先看结论
@@ -97,7 +97,7 @@
 
 **注意：**
 
-- 26.3 的渲染是 render-state extraction + framegraph；不能简单地把 `LevelRenderer.render` 再调用一次就完事。
+- 26.4.1 的渲染是 render-state extraction + framegraph；不能简单地把 `LevelRenderer.render` 再调用一次就完事。
 - 需要为目标相机单独 extract 一份 `LevelRenderState`（或等价结构），尤其是：
   - `visibleSections` / `nearbyVisibleSections`
   - 可见实体、方块实体
@@ -213,7 +213,7 @@ public interface PortalTransform {
   - `Q * rA = -rB`
 - 进入速度 `-nA` 映射到 `+nB`，从出口外侧离开。
 
-### 4.3 渲染流程（26.3）
+### 4.3 渲染流程（26.4.1）
 
 ```text
 主帧:
@@ -237,7 +237,7 @@ public interface PortalTransform {
 要点：
 
 1. **不要复用主相机的 `LevelRenderState`**。必须为目标相机提取目标世界状态。
-2. **不要移动共享 `ViewArea`**。26.3 的 section storage 会因中心变化 reset mesh；目标相机需要自己的可见集合/存储视图。
+2. **不要移动共享 `ViewArea`**。26.4.1 的 section storage 会因中心变化 reset mesh；目标相机需要自己的可见集合/存储视图。
 3. **近平面裁剪**：使用入口平面作为 clip plane，避免看到出口背后的几何；相机贴近平面时不能整块消失。
 4. **递归**：stencil 值按层递增；嵌套 portal 绘制前检查当前层数，超过上限回退。
 5. **目标世界可见性**：目标端必须在客户端已加载；需要 chunk ticket / 加载策略，而不是“主相机 ViewArea 里有就有”。
@@ -456,7 +456,7 @@ S2C PortalPoseUpdate  (id, pose, tick)   // 移动传送门
 
 ## 9. 风险
 
-1. **26.3 render-state extraction 变化快**：目标相机 extract 是最大不确定项；先做最小可用版本，再补实体/BE/粒子。
+1. **26.4.1 render-state extraction 变化快**：目标相机 extract 是最大不确定项；先做最小可用版本，再补实体/BE/粒子。
 2. **Sodium/Iris**：stencil 与 shaderpack 的 framegraph 可能冲突；M6 再处理，不要在 M2 卡住。
 3. **跨维度**：客户端世界加载、chunk ticket、实体同步是独立大工程；不要和单维度渲染混在一起做。
 4. **许可证**：参考实现来自 Apache-2.0 仓库，但包含上游谱系；复用前按文件审计。
