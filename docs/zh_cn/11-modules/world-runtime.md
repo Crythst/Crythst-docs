@@ -196,23 +196,16 @@ RegionTickService.TickResult result = runtime.tickNow("spawn_edit");
 /regiontick <region> sprint <ticks>
 /regiontick <region> sprint stop
 /regiontick <region> step <ticks>
-/regiontick <region> step stop
-/regiontick <region> micro on|off|reset|query
-/regiontick <region> micro order <phase,...>
-/regiontick <region> micro substeps <n>
-/regiontick <region> micro offset <phase> <substep>
-/regiontick <region> micro step [count]
+/regiontick <region> subtick start|stop|clear|query
+/regiontick <region> subtick step [count]
 /regiontick <region> visualize [on|off]
-/regiontick <region> blockmicro start|stop|clear|query
-/regiontick <region> blockmicro step [count]
 /regiontick <region> query
 ```
 
-`freeze` 会阻止区域内的原版 random chunk tick、scheduled block/fluid tick、block entity ticker 和非玩家实体 tick；玩家不会被冻结。`rate` 默认 20；低于 20 时会按确定性比例跳过完整的区域 level tick，高于 20 时仍限制为每个服务端 tick 最多一个完整 level tick。`sprint` 在指定数量内增加区域 random tick pass。`step` 要求区域已冻结，每次 step 会推进一个完整的原版 level tick，包括该区域的 scheduled block/fluid tick、block entity 和非玩家实体。第一次执行会修改状态的 `/regiontick` 命令时，会为该区域启用自动 random tick。
+`freeze` 会阻止区域内的原版 random chunk tick、scheduled block/fluid tick、block entity ticker 和非玩家实体 tick；玩家不会被冻结。`rate` 默认 20；低于 20 时会按确定性比例跳过完整的区域 level tick，高于 20 时仍限制为每个服务端 tick 最多一个完整 level tick。`sprint` 在指定数量内增加区域 random tick pass。`step` 要求区域已冻结，并由该维度的 `RegionTickManager` 立即同步执行：它会推进本区域的一次 tick（scheduled block/fluid tick、random chunk tick、block event、非玩家实体和 block entity），不等待下一个原版服务端 tick。第一次执行会修改状态的 `/regiontick` 命令时，会为该区域启用自动 random tick。
 
-`micro` 为区域启用子 tick 阶段计划。计划把 `entity`、`block_entity`、`random`、`block`、`fluid` 映射到重复 `substeps` 周期内的偏移；每个服务端 tick（或每次 `micro step`）只执行偏移匹配当前步的阶段。`micro on` 启用默认计划并冻结区域，使原版不再推进它；`micro step [count]` 立即推进一个或多个切片；`micro order`、`micro substeps`、`micro offset` 用于编辑计划。`block` 和 `fluid` 可以写入计划但当前是保留项：scheduled block/fluid tick 仍由原版全局负责，不会被重放。同步的区域状态包含 `microEnabled`、`microStep`、`microSubSteps`、`microOrder`、`microDue`、`microLast`。Crythst 客户端会为每个启用 micro 的区域绘制世界叠加层：区域轮廓颜色随当前 step 变化，`microDue` 包含 `entity` 时给区域内实体加框，并在区域中心显示 step、due 和 last。`F8` 打开区域微时序面板，`F7` 让第一个启用 micro 的区域前进一步。`visualize` 对启用的区域默认开启；需要关闭时使用 `/regiontick <region> visualize off`。开启后，区域内的每个非玩家实体都会显示成半透明彩色玻璃方块。没有安装 Crythst 的客户端由服务端生成普通 `block_display` 标记实体，携带对应颜色的染色玻璃，通过正常实体包同步；安装了 Crythst 的客户端会隐藏这些标记，改用同色的客户端侧 gizmo 叠加层。颜色由实体 UUID 稳定派生。
 
-`blockmicro` 记录区域内方块更新的原版执行顺序，但不改变执行：`start`、`stop`、`clear`、`query`、`step [count]`、`back [count]`、`jump <row>`。它观察 neighbor 更新、shape 更新、scheduled block/fluid tick、`set_block`、`add_scheduled_tick`、block event、entity tick、block entity tick 和 game event，并为每条事件附带 phase/depth/detail。`start` 会自动冻结区域，`stop`/`clear` 恢复之前的冻结状态。每次 step 会把下一条更新画成略大于方块的半透明染色玻璃外壳，并在上方显示 `#序号`、更新类型和 tick；颜色对应它在本 tick 内的序号，最近 32 步保留显示。当前 tick 的记录用完后，step 会自动推进一个游戏 tick。`F10` 打开方块微时序时间线（phase 标题、depth 缩进、光标详情面板显示类型/顺序/位置），`[` / `]` 后退/前进，点击行跳转，`G` 切换计划刻叠加层（类型、trigger、priority、sub-order）。Crythst 客户端会隐藏服务端外壳和文字并改用客户端标记叠加层；vanilla 客户端看到带标签的外壳。
+`subtick` 是 `RegionTickManager` 掌管的实时观察模式，不记录历史，也没有回放游标。`start` 冻结区域并开始实时会话，`stop` 恢复之前冻结状态，`clear` 清空当前实时快照，`query` 列出最新事件。`subtick step [count]` 让管理器立即执行受控 tick；实际执行产生的每条事件（neighbor、shape、scheduled block/fluid、`set_block`、block event、entity tick、block entity tick、game event）都会连同类型、phase、序号、depth 和 detail 出现在实时快照中。会话激活但区域未冻结时，每个服务端 tick 会用该 tick 的实时事件替换快照。`F10` 打开 Subtick 界面，`]` 让当前区域前进一步，`G` 切换计划刻叠加层（类型、trigger、priority、sub-order）。Crythst 客户端会为每条实时事件绘制 gizmo 方块和包含更新类型与 detail 的标签；原版客户端会看到服务端生成的染色玻璃外壳及同样的带标签信息。
 
 Crythst 与 Crythst-boost 一起使用时，请保持 `config/crythst-boost.json` 中的 `nativeWireGraph=false`。这个实验性导线图会让简单的 lever → wire → lamp 电路保持 power 0；新版 boost 默认会强制关闭它，除非显式设置 `allowExperimentalWireGraph=true`。native 邻居引擎本身（`nativeEngine=true`、`nativeWireGraph=false`）不受影响，红石行为与 vanilla 一致。
 
