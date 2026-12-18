@@ -20,7 +20,11 @@ texture:
    previous main pixels are restored outside the mask with a RenderPearl
    composite pass.
 5. The destination camera uses an oblique projection whose near plane is the
-   exit portal plane, so geometry behind the exit cannot leak.
+   exit portal plane, so geometry behind the exit cannot leak. Once the eye is
+   within 10 cm of that plane (`PortalViewCamera.fuseWithMainProjection`) the
+   plain main projection is used instead: there is nothing left to hide, and the
+   frame that fills the screen with the opening then matches the first frame
+   after the crossing exactly.
 6. A second recursion layer extracts/draws a portal seen inside the destination
    view.
 
@@ -171,9 +175,27 @@ Server (`PortalTeleporter`):
 Client (`PortalCrossingController`):
 
 - same-dimension local player predicts the same rigid transform at the crossing,
-  so the camera continues instead of waiting for the server tick,
+  swept from the interpolated eye every rendered frame (not only the body centre
+  once per tick), so at sprinting speed the camera never spends a frame behind an
+  opening it has already gone through,
 - updates `oldPosAndRot` so interpolation does not smear,
 - cross-dimension crossing waits for the authoritative server transition,
+- the exit aim is chosen the way Portal 2 does it: the search adjusts the source
+  pitch by ±5, ±10, … ±50° and keeps the candidate whose exit view is already
+  upright, charging 1.1° of aim change per degree of roll saved
+  (`PortalRollAvoidance`), so most crossings hand over an aim that needs no spin
+  at all; `-Dcrythst.portal.rollAvoidance=false` keeps the raw transformed aim,
+- the camera pose is then handed over, not cut: the pose of the last pre-crossing
+  frame is mapped through the link and eased onto the pose vanilla computes over a
+  fixed 300 ms (`PortalViewSettle`, applied by `PortalViewSettleMixin`;
+  `-Dcrythst.portal.settleDuration=` overrides the time in milliseconds). The start
+  pose is the one the opening was rendered from, so the first post-crossing frame
+  continues the picture that was inside the opening instead of rotating away from
+  it; what the blend removes is only what vanilla cannot express — the roll the
+  link implies and the pitch the avoidance search traded for it — and because the
+  duration is fixed every crossing has the same visible process instead of varying
+  with the angle that happened to survive. Poses closer than 1.5° are left alone,
+  and two openings with the same orientation produce no blend at all,
 - no mandatory fade; the legacy fade is opt-in (`-Dcrythst.portal.fade=true`).
 
 After predicting, the client sends a small `crythst:portal_traversal` intent

@@ -12,7 +12,7 @@
 2. 在 `LevelRenderer.addMainPass` 末尾，一个传送门渲染通道会被添加到原版 `FrameGraphBuilder`。
 3. 该通道声明对**主**颜色+深度句柄的读写依赖，并将目标世界直接绘制到其中。
 4. 开口是由真实传送门多边形构建的逐像素掩码。掩码之外先前的主动像素通过一个 RenderPearl 合成通道恢复。
-5. 目标相机使用斜投影，其近平面为出口传送门平面，因此出口后方的几何体不会泄漏。
+5. 目标相机使用斜投影，其近平面为出口传送门平面，因此出口后方的几何体不会泄漏。当眼睛距该平面 10 cm 以内时（`PortalViewCamera.fuseWithMainProjection`），改用主相机的普通投影：此时已经没有需要遮挡的几何体，开口占满屏幕的那一帧与穿越后第一帧完全一致。
 6. 第二递归层会提取/绘制在目标视图中看到的传送门。
 
 除非设置了显式的 `-Dcrythst.portal.offscreenFallback=true` 调试标志，否则不再使用 `PortalRenderPass` 风格的离屏捕获。默认路径上没有纹理四边形表面。
@@ -130,9 +130,11 @@ public record DepthStencilState(
 
 客户端（`PortalCrossingController`）：
 
-- 同维度本地玩家在穿越时预测相同的刚性变换，因此相机会继续前进而不是等待服务端 tick，
+- 同维度本地玩家在穿越时预测相同的刚性变换，且在每一渲染帧用插值后的眼睛位置扫掠（不再只每 tick 扫一次物理体中心），因此疾跑时相机不会在已经穿过的开口背面多停留一帧，
 - 更新 `oldPosAndRot`，使插值不会拖影，
 - 跨维度穿越等待权威服务端转换，
+- 出口朝向按 Portal 2 的方式挑选：在源 pitch 上做 ±5、±10、…、±50° 搜索，保留出口视图最接近竖直的候选，每省 1° 滚转容忍 1.1° 的瞄准偏移（`PortalRollAvoidance`），因此大多数穿越交接的朝向无需任何旋转；`-Dcrythst.portal.rollAvoidance=false` 保留原始变换朝向，
+- 相机姿态随后做交接而不是直接切换：穿门前最后一帧的姿态经链接映射后，在固定 300 ms 内缓动到当前帧原版计算的姿态（`PortalViewSettle`，由 `PortalViewSettleMixin` 应用；`-Dcrythst.portal.settleDuration=` 可按毫秒覆盖）。起始姿态就是开口渲染所用的姿态，因此穿门后第一帧延续开口内的画面；混合只消去原版无法表达的滚转和规避搜索换来的 pitch 偏移；固定时长使每次穿越的可感过程一致。夹角小于 1.5° 不混合，两个同朝向的开口不触发任何混合，
 - 没有强制淡入淡出；遗留淡入淡出为可选启用（`-Dcrythst.portal.fade=true`）。
 
 预测之后，客户端发送一个小型 `crythst:portal_traversal` 意图数据包，其中包含变换前的扫掠采样。服务端优先使用其根据 `xo/yo/zo` + 当前物理体中心重建的自身扫掠线段。如果服务端尚未收到该移动（延迟），仅当其交点位于权威物理体中心 2.5 方块范围内时，才接受客户端预测。放置、速度和旋转从服务端玩家读取（`getEyePosition`、`getKnownMovement`/delta movement、yaw/pitch），绝不来自客户端提供的目标。无法验证的预测会得到权威的 `player.connection.teleport(...)` 修正。
