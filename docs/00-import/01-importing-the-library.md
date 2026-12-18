@@ -156,6 +156,5 @@ In order of difficulty:
 7. [Rendering and textures: special models, grayscale maps, runtime textures](../07-rendering-textures/index.md)
 8. [Portals: immersive rendering and the seamless replication roadmap](../08-portals/index.md)
 9. [Advanced: architecture, API, Create compatibility](../09-advanced/index.md)
-10. [License and provenance audit](../10-license/index.md)
 
 For platform and native library issues, see [Platforms, native libraries, and launchers](platforms.md) directly.

@@ -156,6 +156,5 @@ var physics = MinecraftPhysics.get(serverLevel);
 7. [渲染与纹理：特殊模型、灰度图、运行时纹理](../07-rendering-textures/index.md)
 8. [传送门：沉浸式渲染与无缝复刻路线](../08-portals/index.md)
 9. [进阶：架构、API、Create 兼容](../09-advanced/index.md)
-10. [许可证与来源审计](../10-license/index.md)
 
 平台与原生库问题直接看 [平台、原生库与启动器](platforms.md)。
