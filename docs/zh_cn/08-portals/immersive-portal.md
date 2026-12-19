@@ -108,7 +108,7 @@ framegraph pass 由 `PortalLevelRendererMixin` 注入 `LevelRenderer.addMainPass
 
 ## 3. 命令
 
-需要 gamemaster（`Commands.LEVEL_GAMEMASTERS`）权限。
+需要 gamemaster（OP）权限或对应的 `crythst.portal.*` 权限节点。
 
 ```text
 /crythst portal create <name> [width] [height]

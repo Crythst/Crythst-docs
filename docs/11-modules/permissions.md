@@ -83,22 +83,36 @@ The file stores users, groups, parent groups, direct nodes, contexts and the def
 
 Node arguments accept wildcards directly, including `*`, `crythst.*` and `crythst.world.*`.
 
-Administrative branches require gamemaster permission. A player can check their own node.
+Administrative branches and debug/control commands require either gamemaster (OP) permission or the matching Crythst permission node. A player can check their own node.
 
 ## Suggested node names
 
 ```text
 crythst.world.region.create
 crythst.world.region.remove
+crythst.world.region.list
+crythst.world.region.info
+crythst.world.region.setattr
+crythst.world.region.enable
+crythst.world.region.disable
+crythst.world.region.tick
+crythst.world.set
 crythst.world.fill
 crythst.world.clone
 crythst.world.clear
+crythst.world.saves.list
+crythst.world.saves.delete
+crythst.world.backend
+crythst.world.status
 crythst.blueprint.read
 crythst.blueprint.paste
 crythst.perm.admin
+crythst.portal.*
+crythst.debug.<command>
+crythst.debug.interaction.<action>
 ```
 
-The module does not enforce these names globally. Other modules can use `Perms.has(...)` with their own nodes.
+The module does not enforce these names globally. Other modules can use `Perms.has(...)` with their own nodes. Crythst's own debug/control commands use `CrythstPermissions`: vanilla gamemaster/OP always passes, otherwise the corresponding node (for example `crythst.debug.status`, `crythst.world.region.tick`, or `crythst.portal.list`) is checked through `Perms`.
 
 ## Limitations
 

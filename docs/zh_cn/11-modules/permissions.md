@@ -83,22 +83,36 @@ PermissionExplanation explanation =
 
 节点参数可以直接使用通配符，包括 `*`、`crythst.*` 和 `crythst.world.*`。
 
-管理分支需要 gamemaster 权限。玩家可以检查自己的节点。
+管理分支以及 debug/控制命令需要 gamemaster（OP）权限或对应的 Crythst 权限节点。玩家可以检查自己的节点。
 
 ## 建议节点名
 
 ```text
 crythst.world.region.create
 crythst.world.region.remove
+crythst.world.region.list
+crythst.world.region.info
+crythst.world.region.setattr
+crythst.world.region.enable
+crythst.world.region.disable
+crythst.world.region.tick
+crythst.world.set
 crythst.world.fill
 crythst.world.clone
 crythst.world.clear
+crythst.world.saves.list
+crythst.world.saves.delete
+crythst.world.backend
+crythst.world.status
 crythst.blueprint.read
 crythst.blueprint.paste
 crythst.perm.admin
+crythst.portal.*
+crythst.debug.<command>
+crythst.debug.interaction.<action>
 ```
 
-模块不会全局强制这些名称，其他模块可以用 `Perms.has(...)` 和自己的节点。
+模块不会全局强制这些名称，其他模块可以用 `Perms.has(...)` 和自己的节点。Crythst 自身的 debug/控制命令使用 `CrythstPermissions`：原版 gamemaster/OP 始终通过，否则通过 `Perms` 检查对应节点（例如 `crythst.debug.status`、`crythst.world.region.tick`、`crythst.portal.list`）。
 
 ## 限制
 

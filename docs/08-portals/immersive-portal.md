@@ -108,7 +108,7 @@ and the framegraph pass is registered by `PortalLevelRendererMixin` injecting in
 
 ## 3. Commands
 
-Requires gamemaster (`Commands.LEVEL_GAMEMASTERS`) permission.
+Requires gamemaster (OP) permission or the corresponding `crythst.portal.*` permission node.
 
 ```text
 /crythst portal create <name> [width] [height]
