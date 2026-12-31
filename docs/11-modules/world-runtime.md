@@ -1,6 +1,6 @@
 # World Runtime
 
-The world runtime module provides persistent regions, bounded block operations, region tick scheduling and a pluggable block-write backend.
+The world runtime module in Crythst provides persistent regions, bounded block operations and a pluggable block-write backend. Region tick scheduling, controlled ticks, subtick stepping, tick timing utilities and their client/network sync live in the separate **TickUtils** library (`tickutils`), which depends on Crythst.
 
 Enable it with:
 
@@ -144,27 +144,15 @@ Backend rules:
 
 ## Region ticking
 
-Region ticking is opt-in. `RegionTickSettings` contains:
+Region ticking is owned by the separate TickUtils library (`tickutils`); `RegionTickSettings` remains part of Crythst's region data model. TickUtils provides `TickRuntime` (the per-level companion to `WorldRuntime`), `RegionTickManager`, `RegionTickService` and `RegionTickControl`. It runs scheduled block/fluid ticks, block events, entities and block-entity tickers for frozen regions with vanilla-compatible ordering, plus explicit ticks and commands:
 
 ```java
-intervalTicks
-autoTick
-randomTicks
-blockTicks
-fluidTicks
-blockEntityTicks
-maxChunksPerTick
-```
-
-The current implementation runs bounded random-tick passes on loaded chunks that intersect the region. Vanilla continues to own scheduled block ticks, fluid ticks and block-entity tickers globally. Explicit ticks are available through the runtime and command.
-
-```java
-RegionTickService.TickResult result = runtime.tickNow("spawn_edit");
+RegionTickService.TickResult result = TickRuntime.get(level).tickNow("spawn_edit");
 ```
 
 ## Commands
 
-`/world` and `/crythstworld` are available when the module is enabled.
+`/world` and `/crythstworld` are available when the module is enabled; `/regiontick` is registered by TickUtils.
 
 ```text
 /world region create <name> <from> <to>
@@ -187,7 +175,7 @@ RegionTickService.TickResult result = runtime.tickNow("spawn_edit");
 
 `region create` accepts two XZ column positions with fill-style coordinate completion. The resulting region has **no Y range**: Y is ignored for containment and the region covers the whole vertical column. Use `create-exact` when an explicit Y range is required.
 
-Region ticking is controlled by the standalone `/regiontick` command. Its controls mirror vanilla `/tick` and are scoped to one region:
+Region ticking is controlled by TickUtils' standalone `/regiontick` command. Its controls mirror vanilla `/tick` and are scoped to one region:
 
 ```text
 /regiontick <region> freeze
@@ -233,7 +221,7 @@ Covered client behavior:
 - living-entity walk animation speed is scaled
 - players are never frozen or slowed
 - the identity path leaves vanilla animation untouched when no region applies or the region is normal-speed and unfrozen
-- `ClientRegionAnimationClock` and `ClientRegionTickCache.animationTicksAt(...)` are available to custom renderers
+- `ClientRegionAnimationClock` and `ClientRegionTickCache.animationTicksAt(...)` (provided by TickUtils) are available to custom renderers
 
 Limitations:
 

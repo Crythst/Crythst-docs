@@ -1,6 +1,6 @@
 # 世界运行时
 
-世界运行时模块提供持久化区域、有界限的方块操作、区域 tick 调度和可插拔的方块写入后端。
+Crythst 的世界运行时模块提供持久化区域、有界限的方块操作和可插拔的方块写入后端。区域 tick 调度、受控 tick、subtick 步进、tick 计时工具及其客户端/网络同步位于独立的 **TickUtils** 库（`tickutils`）中，TickUtils 依赖 Crythst。
 
 启用方式：
 
@@ -144,27 +144,15 @@ Crythst 不引用任何具体原生模块类。没有可用后端时会使用 `V
 
 ## 区域 tick
 
-区域 tick 默认不启用。`RegionTickSettings` 包含：
+区域 tick 由独立的 TickUtils 库（`tickutils`）负责；`RegionTickSettings` 仍属于 Crythst 的区域数据模型。TickUtils 提供 `TickRuntime`（`WorldRuntime` 的每维度 tick 伴随对象）、`RegionTickManager`、`RegionTickService` 和 `RegionTickControl`。它会以与原版一致的顺序为冻结区域执行计划方块/流体 tick、方块事件、实体和方块实体 ticker，并提供显式 tick 与命令：
 
 ```java
-intervalTicks
-autoTick
-randomTicks
-blockTicks
-fluidTicks
-blockEntityTicks
-maxChunksPerTick
-```
-
-当前版本只执行有界限的 random tick，作用于与区域相交且已加载的 chunk。原版仍负责全局 scheduled block tick、fluid tick 和 block entity ticker。显式 tick 可通过 API 和命令执行。
-
-```java
-RegionTickService.TickResult result = runtime.tickNow("spawn_edit");
+RegionTickService.TickResult result = TickRuntime.get(level).tickNow("spawn_edit");
 ```
 
 ## 命令
 
-模块启用后可使用 `/world` 和 `/crythstworld`。
+模块启用后可使用 `/world` 和 `/crythstworld`；`/regiontick` 由 TickUtils 注册。
 
 ```text
 /world region create <name> <from> <to>
@@ -187,7 +175,7 @@ RegionTickService.TickResult result = runtime.tickNow("spawn_edit");
 
 `region create` 接受两个 XZ 列坐标，补全方式与 fill 的坐标参数一致。生成区域**没有 Y 范围**：判定时忽略 Y，区域覆盖整条垂直列。需要显式 Y 范围时使用 `create-exact`。
 
-区域 tick 由独立的 `/regiontick` 命令控制，语义与原生 `/tick` 对齐，但作用域是单个区域：
+区域 tick 由 TickUtils 的独立 `/regiontick` 命令控制，语义与原生 `/tick` 对齐，但作用域是单个区域：
 
 ```text
 /regiontick <region> freeze
@@ -230,7 +218,7 @@ Crythst 与 Crythst-boost 一起使用时，请保持 `config/crythst-boost.json
 - 生物行走动画速度按区域倍率缩放
 - 玩家不会被冻结或减速
 - 没有匹配区域，或区域为普通速度且未冻结时，保持原版动画路径
-- 自定义渲染器可以使用 `ClientRegionAnimationClock` 和 `ClientRegionTickCache.animationTicksAt(...)`
+- 自定义渲染器可以使用 TickUtils 提供的 `ClientRegionAnimationClock` 和 `ClientRegionTickCache.animationTicksAt(...)`
 
 限制：
 
